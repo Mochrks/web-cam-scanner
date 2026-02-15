@@ -11,6 +11,10 @@ interface PreviewImageProps {
     className?: string
     brightness?: number
     contrast?: number
+    saturation?: number
+    hueRotate?: number
+    sepia?: number
+    invert?: boolean
     isColor?: boolean
 }
 
@@ -22,20 +26,26 @@ export function PreviewImage({
     className = "",
     brightness = 0,
     contrast = 0,
+    saturation = 0,
+    hueRotate = 0,
+    sepia = 0,
+    invert = false,
     isColor = false,
 }: PreviewImageProps) {
     const [style, setStyle] = useState({})
 
     useEffect(() => {
-        // Convert our -100 to 100 range to appropriate CSS filter values
         const brightnessValue = 1 + brightness / 100
         const contrastValue = 1 + contrast / 100
+        const saturationValue = 1 + saturation / 100
         const grayscaleValue = isColor ? 0 : 1
+        const invertValue = invert ? 1 : 0
+        const sepiaValue = sepia / 100
 
         setStyle({
-            filter: `brightness(${brightnessValue}) contrast(${contrastValue}) grayscale(${grayscaleValue})`,
+            filter: `brightness(${brightnessValue}) contrast(${contrastValue}) saturate(${saturationValue}) grayscale(${grayscaleValue}) hue-rotate(${hueRotate}deg) invert(${invertValue}) sepia(${sepiaValue})`,
         })
-    }, [brightness, contrast, isColor])
+    }, [brightness, contrast, saturation, hueRotate, invert, sepia, isColor])
 
     return (
         <div className="relative aspect-[4/3] w-full">

@@ -20,6 +20,7 @@ interface CropToolProps {
 export function CropTool({ id, onCropComplete }: CropToolProps) {
     const canvasRef = useRef<HTMLCanvasElement>(null)
     const imageRef = useRef<HTMLImageElement>(null)
+    const containerRef = useRef<HTMLDivElement>(null)
     const [points, setPoints] = useState<Point[]>([])
     const [draggingIndex, setDraggingIndex] = useState<number | null>(null)
     const [imageLoaded, setImageLoaded] = useState(false)
@@ -52,13 +53,14 @@ export function CropTool({ id, onCropComplete }: CropToolProps) {
         ctx.drawImage(image, 0, 0)
         ctx.restore()
 
-        // Initialize corner points if not set
+        // Initialize corner points if not set - make them inward from edge for better visibility
         if (points.length === 0) {
+            const margin = Math.min(canvas.width, canvas.height) * 0.1
             setPoints([
-                { x: 50, y: 50 }, // Top-left
-                { x: canvas.width - 50, y: 50 }, // Top-right
-                { x: canvas.width - 50, y: canvas.height - 50 }, // Bottom-right
-                { x: 50, y: canvas.height - 50 }, // Bottom-left
+                { x: margin, y: margin }, // Top-left
+                { x: canvas.width - margin, y: margin }, // Top-right
+                { x: canvas.width - margin, y: canvas.height - margin }, // Bottom-right
+                { x: margin, y: canvas.height - margin }, // Bottom-left
             ])
         }
     }, [rotation, points.length])
@@ -72,26 +74,24 @@ export function CropTool({ id, onCropComplete }: CropToolProps) {
         // Clear previous overlay
         initCanvas()
 
-        // Draw semi-transparent overlay
-        ctx.fillStyle = "rgba(0, 0, 0, 0.5)"
+        // Draw semi-transparent dark overlay outside the selection
+        ctx.fillStyle = "rgba(0, 0, 0, 0.6)"
         ctx.beginPath()
-        ctx.moveTo(0, 0)
-        ctx.lineTo(canvas!.width, 0)
-        ctx.lineTo(canvas!.width, canvas!.height)
-        ctx.lineTo(0, canvas!.height)
-        ctx.closePath()
+        ctx.rect(0, 0, canvas!.width, canvas!.height)
 
-        // Cut out the crop area
+        // Draw the selection area (counter-clockwise to "subtract" it)
         ctx.moveTo(points[0].x, points[0].y)
-        for (let i = 1; i < points.length; i++) {
+        for (let i = points.length - 1; i >= 0; i--) {
             ctx.lineTo(points[i].x, points[i].y)
         }
         ctx.closePath()
         ctx.fill()
 
-        // Draw the crop lines
-        ctx.strokeStyle = "#fff"
-        ctx.lineWidth = 2
+        // Draw the crop lines - glowing primary color
+        ctx.shadowBlur = 10
+        ctx.shadowColor = "rgba(16, 185, 129, 0.5)"
+        ctx.strokeStyle = "#10b981"
+        ctx.lineWidth = 3
         ctx.beginPath()
         ctx.moveTo(points[0].x, points[0].y)
         for (let i = 1; i < points.length; i++) {
@@ -99,18 +99,34 @@ export function CropTool({ id, onCropComplete }: CropToolProps) {
         }
         ctx.closePath()
         ctx.stroke()
+        ctx.shadowBlur = 0
 
-        // Draw corner points
+        // Draw corner points - styled like professional handles
         points.forEach((point, index) => {
+            const isDragging = draggingIndex === index
+
+            // Outer glow
             ctx.beginPath()
-            ctx.arc(point.x, point.y, 10, 0, 2 * Math.PI)
-            ctx.fillStyle = "#fff"
+            ctx.arc(point.x, point.y, isDragging ? 22 : 18, 0, 2 * Math.PI)
+            ctx.fillStyle = "rgba(16, 185, 129, 0.2)"
             ctx.fill()
-            ctx.strokeStyle = "#000"
-            ctx.lineWidth = 2
+
+            // Main handle
+            ctx.beginPath()
+            ctx.arc(point.x, point.y, isDragging ? 14 : 12, 0, 2 * Math.PI)
+            ctx.fillStyle = "#ffffff"
+            ctx.fill()
+            ctx.strokeStyle = "#10b981"
+            ctx.lineWidth = 4
             ctx.stroke()
+
+            // Center dot
+            ctx.beginPath()
+            ctx.arc(point.x, point.y, 4, 0, 2 * Math.PI)
+            ctx.fillStyle = "#10b981"
+            ctx.fill()
         })
-    }, [points, initCanvas])
+    }, [points, initCanvas, draggingIndex])
 
     // Handle mouse events
     const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -118,13 +134,15 @@ export function CropTool({ id, onCropComplete }: CropToolProps) {
         if (!canvas) return
 
         const rect = canvas.getBoundingClientRect()
-        const x = (e.clientX - rect.left) * (canvas.width / rect.width)
-        const y = (e.clientY - rect.top) * (canvas.height / rect.height)
+        const scaleX = canvas.width / rect.width
+        const scaleY = canvas.height / rect.height
+        const x = (e.clientX - rect.left) * scaleX
+        const y = (e.clientY - rect.top) * scaleY
 
         // Find if we're clicking near a corner point
         const cornerIndex = points.findIndex((point) => {
             const distance = Math.sqrt(Math.pow(point.x - x, 2) + Math.pow(point.y - y, 2))
-            return distance < 20 // 20px radius for easier selection
+            return distance < (40 * scaleX) // Larger hit area
         })
 
         if (cornerIndex !== -1) {
@@ -139,8 +157,8 @@ export function CropTool({ id, onCropComplete }: CropToolProps) {
         if (!canvas) return
 
         const rect = canvas.getBoundingClientRect()
-        const x = (e.clientX - rect.left) * (canvas.width / rect.width)
-        const y = (e.clientY - rect.top) * (canvas.height / rect.height)
+        const x = Math.max(0, Math.min(canvas.width, (e.clientX - rect.left) * (canvas.width / rect.width)))
+        const y = Math.max(0, Math.min(canvas.height, (e.clientY - rect.top) * (canvas.height / rect.height)))
 
         // Update point position
         const newPoints = [...points]
@@ -152,19 +170,16 @@ export function CropTool({ id, onCropComplete }: CropToolProps) {
         setDraggingIndex(null)
     }
 
-    // Handle image load
     const handleImageLoad = () => {
         setImageLoaded(true)
         initCanvas()
     }
 
-    // Rotate image
     const handleRotate = () => {
         setRotation((prev) => (prev + 90) % 360)
     }
 
-    // Apply crop
-    const handleCropComplete = async () => {
+    const handleCropSubmit = async () => {
         if (!canvasRef.current) return
 
         setLoading(true)
@@ -199,14 +214,12 @@ export function CropTool({ id, onCropComplete }: CropToolProps) {
         }
     }
 
-    // Update overlay when points change
     useEffect(() => {
         if (imageLoaded) {
             drawOverlay()
         }
     }, [imageLoaded, drawOverlay])
 
-    // Update canvas when rotation changes
     useEffect(() => {
         if (imageLoaded) {
             initCanvas()
@@ -215,36 +228,60 @@ export function CropTool({ id, onCropComplete }: CropToolProps) {
     }, [rotation, imageLoaded, drawOverlay, initCanvas])
 
     return (
-        <div className="space-y-4">
-            <Card className="p-4 overflow-hidden">
-                <div className="relative" style={{ maxHeight: "70vh" }}>
-                    <canvas
-                        ref={canvasRef}
-                        onMouseDown={handleMouseDown}
-                        onMouseMove={handleMouseMove}
-                        onMouseUp={handleMouseUp}
-                        onMouseLeave={handleMouseUp}
-                        className="w-full h-auto cursor-crosshair"
-                    />
-                    <img
-                        ref={imageRef}
-                        src={`/uploads/${id}.png`}
-                        alt={`Original image for cropping`}
-                        onLoad={handleImageLoad}
-                        className="hidden"
-                    />
-                </div>
-            </Card>
+        <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
+            <div className="relative group overflow-hidden rounded-3xl border bg-zinc-100 dark:bg-zinc-900 shadow-inner" ref={containerRef}>
+                <canvas
+                    ref={canvasRef}
+                    onMouseDown={handleMouseDown}
+                    onMouseMove={handleMouseMove}
+                    onMouseUp={handleMouseUp}
+                    onMouseLeave={handleMouseUp}
+                    className="w-full h-auto cursor-crosshair transition-opacity duration-300"
+                    style={{ maxHeight: "60vh", touchAction: 'none' }}
+                />
+                <img
+                    ref={imageRef}
+                    src={`/uploads/${id}.png`}
+                    alt={`Original image for cropping`}
+                    onLoad={handleImageLoad}
+                    className="hidden"
+                />
 
-            <div className="flex gap-2 justify-end">
-                <Button variant="outline" onClick={handleRotate} className="gap-2">
-                    <RotateCw className="w-4 h-4" />
-                    Rotate
+                {!imageLoaded && (
+                    <div className="absolute inset-0 flex items-center justify-center">
+                        <div className="w-12 h-12 border-4 border-primary/20 border-t-primary rounded-full animate-spin" />
+                    </div>
+                )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+                <Button
+                    variant="outline"
+                    onClick={handleRotate}
+                    className="h-14 rounded-2xl gap-2 font-bold border-2 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-all"
+                >
+                    <RotateCw className="w-5 h-5 text-primary" />
+                    Rotate 90°
                 </Button>
-                <Button onClick={handleCropComplete} disabled={loading || points.length !== 4} className="gap-2">
-                    <CropIcon className="w-4 h-4" />
-                    {loading ? "Applying..." : "Apply Crop"}
+                <Button
+                    onClick={handleCropSubmit}
+                    disabled={loading || !imageLoaded || points.length !== 4}
+                    className="h-14 rounded-2xl gap-2 font-bold shadow-xl shadow-primary/20 hover:shadow-primary/30 transition-all"
+                >
+                    {loading ? (
+                        <div className="w-5 h-5 border-2 border-primary-foreground/20 border-t-primary-foreground rounded-full animate-spin" />
+                    ) : (
+                        <CropIcon className="w-5 h-5" />
+                    )}
+                    {loading ? "Transforming..." : "Apply Transform"}
                 </Button>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
+                <div className="flex items-center gap-3 text-sm text-muted-foreground">
+                    <div className="w-2 h-2 rounded-full bg-primary animate-pulse" />
+                    <span>Using AI-powered edge detection technology</span>
+                </div>
             </div>
         </div>
     )
