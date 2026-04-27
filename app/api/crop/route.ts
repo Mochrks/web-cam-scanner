@@ -3,6 +3,8 @@ import sharp from "sharp"
 import path from "path"
 import fs from "fs/promises"
 
+sharp.cache(false)
+
 interface Point {
   x: number
   y: number
@@ -15,44 +17,61 @@ interface CropRequest {
 }
 
 export async function POST(request: Request) {
-  const { id, points, rotation } = (await request.json()) as CropRequest
-
-  if (!id || !points || points.length !== 4) {
-    return NextResponse.json({ error: "Missing required fields" }, { status: 400 })
-  }
-
-  const uploadsDir = path.join(process.cwd(), "public", "uploads")
-  const inputPath = path.join(uploadsDir, `${id}.png`)
-  const tempPath = path.join(uploadsDir, `temp_${id}.png`)
-
   try {
-    // Get the image metadata
-   const metadata: sharp.Metadata | null = await sharp(inputPath).metadata();
-  if (!metadata || !metadata.width || !metadata.height) {
-    throw new Error("Unable to get image dimensions");
-  }
+    const { id, points, rotation } = (await request.json()) as CropRequest
 
-  // Convert normalized points to actual pixel coordinates
-  const actualPoints = points.map((point) => ({
-    x: Math.round(point.x * metadata.width!), // Gunakan ! untuk meyakinkan TypeScript
-    y: Math.round(point.y * metadata.height!), // Gunakan ! untuk meyakinkan TypeScript
-  }));
+    if (!id || !points || points.length !== 4) {
+      return NextResponse.json({ error: "Missing required fields" }, { status: 400 })
+    }
+
+    const uploadsDir = path.join(process.cwd(), "public", "uploads")
+    const inputPath = path.join(uploadsDir, `${id}.png`)
+    const tempPath = path.join(uploadsDir, `temp_${id}.png`)
+
+    // Get the image metadata
+    const metadata = await sharp(inputPath).metadata();
+    if (!metadata || !metadata.width || !metadata.height) {
+      throw new Error("Unable to get image dimensions");
+    }
+
+    // Adjust metadata if rotated for coordinate calculation
+    const isRotated = rotation === 90 || rotation === 270;
+    const workingWidth = isRotated ? metadata.height : metadata.width;
+    const workingHeight = isRotated ? metadata.width : metadata.height;
+
+    // Convert normalized points to actual pixel coordinates
+    const actualPoints = points.map((point) => ({
+      x: Math.round(point.x * workingWidth!),
+      y: Math.round(point.y * workingHeight!),
+    }));
+
+    const left = Math.max(0, Math.min(...actualPoints.map((p) => p.x)));
+    const top = Math.max(0, Math.min(...actualPoints.map((p) => p.y)));
+    const right = Math.min(workingWidth!, Math.max(...actualPoints.map((p) => p.x)));
+    const bottom = Math.min(workingHeight!, Math.max(...actualPoints.map((p) => p.y)));
+    
+    const width = right - left;
+    const height = bottom - top;
+
+    if (width <= 0 || height <= 0) {
+       throw new Error("Invalid crop area");
+    }
 
     // Process the image
     await sharp(inputPath)
-      // First rotate if needed
-      .rotate(rotation)
-      // Then apply perspective transformation
+      .rotate(rotation || 0)
       .extract({
-        left: Math.min(...actualPoints.map((p) => p.x)),
-        top: Math.min(...actualPoints.map((p) => p.y)),
-        width: Math.max(...actualPoints.map((p) => p.x)) - Math.min(...actualPoints.map((p) => p.x)),
-        height: Math.max(...actualPoints.map((p) => p.y)) - Math.min(...actualPoints.map((p) => p.y)),
+        left,
+        top,
+        width,
+        height,
       })
       .toFile(tempPath)
 
     // Replace the original file with the cropped version
-    await fs.rename(tempPath, inputPath)
+    // Use copy and unlink for better reliability on Windows than rename
+    await fs.copyFile(tempPath, inputPath)
+    await fs.unlink(tempPath)
 
     return NextResponse.json({ success: true })
   } catch (error) {

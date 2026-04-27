@@ -5,53 +5,40 @@ import path from "path"
 import fs from "fs/promises"
 
 export async function POST(request: Request) {
-  const formData = await request.formData()
-  const file = formData.get("file") as File
-
-  if (!file) {
-    return NextResponse.json({ error: "No file uploaded" }, { status: 400 })
-  }
-
-  // Create uploads directory if it doesn't exist
-  const uploadsDir = path.join(process.cwd(), "public", "uploads")
   try {
+    const formData = await request.formData()
+    const file = formData.get("file") as File
+
+    if (!file) {
+      return NextResponse.json({ error: "No file uploaded" }, { status: 400 })
+    }
+
+    // Create uploads directory if it doesn't exist
+    const uploadsDir = path.join(process.cwd(), "public", "uploads")
     await fs.mkdir(uploadsDir, { recursive: true })
-  } catch (error) {
-    console.error("Error creating uploads directory:", error)
-    return NextResponse.json({ error: "Failed to create uploads directory" }, { status: 500 })
-  }
 
-  const buffer = Buffer.from(await file.arrayBuffer())
-  const id = uuidv4()
-  const filename = `${id}.png`
+    const buffer = Buffer.from(await file.arrayBuffer())
+    const id = uuidv4()
+    const filename = `${id}.png`
 
-  try {
-    // Process the image with simpler transformations
+    // Process the image: Save original and thumbnail
     const sharpImage = sharp(buffer)
-
-    // Save original size with basic enhancements
+    
+    // Save original (without destructive grayscale)
     await sharpImage
-      .clone()
-      .greyscale() // Convert to grayscale
-      .normalize() // Normalize the image
-      .sharpen() // Sharpen the image
       .toFile(path.join(uploadsDir, filename))
 
-    // Save thumbnail
+    // Save thumbnail (smaller, faster to load)
     await sharpImage
-      .clone()
-      .greyscale()
-      .normalize()
-      .sharpen()
-      .resize(300)
+      .resize(400, 400, { fit: 'inside', withoutEnlargement: true })
       .toFile(path.join(uploadsDir, `thumb_${filename}`))
 
     return NextResponse.json({ id })
   } catch (error) {
-    console.error("Error processing image:", error)
+    console.error("Error in upload route:", error)
     return NextResponse.json(
       {
-        error: "Error processing image",
+        error: "Error uploading image",
         details: (error as Error).message,
       },
       { status: 500 },

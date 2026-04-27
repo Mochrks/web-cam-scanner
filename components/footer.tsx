@@ -13,9 +13,6 @@ export function Footer() {
               </div>
               <span className="font-bold text-lg tracking-tight group-hover:text-primary transition-colors">CamScanner</span>
             </Link>
-            <p className="text-sm text-muted-foreground max-w-xs text-center md:text-left">
-              Professional document scanning and enhancement right in your browser. Fast, secure, and 100% private.
-            </p>
           </div>
 
           <div className="flex flex-col items-center md:items-end gap-3">
@@ -29,10 +26,7 @@ export function Footer() {
                 @mochrks
               </a>
             </p>
-            <div className="flex items-center gap-2">
-              <div className="h-1 w-1 rounded-full bg-primary/30" />
-              <p className="text-[10px] text-muted-foreground uppercase tracking-[0.2em] font-bold">Premium Digital Assets</p>
-            </div>
+
           </div>
         </div>
       </div>

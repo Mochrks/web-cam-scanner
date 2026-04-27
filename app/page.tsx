@@ -21,7 +21,7 @@ export default function Home() {
           </h1>
           <p className="text-xl text-muted-foreground leading-relaxed max-w-2xl mx-auto">
             Experience the next generation of web-based scanning. High-fidelity document enhancement,
-            intelligent cropping, and crystal-clear results—all in your browser.
+            intelligent cropping, and crystal-clear results all in your browser.
           </p>
         </div>
 
