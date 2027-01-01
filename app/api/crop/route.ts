@@ -1,88 +1,140 @@
-import { NextResponse } from "next/server"
-import sharp from "sharp"
-import path from "path"
-import fs from "fs/promises"
+import { NextResponse } from 'next/server'
+import sharp from 'sharp'
+import { z } from 'zod'
+import { isValidUuid } from '@/lib/security'
+import {
+  copyUploadFile,
+  deleteUploadFile,
+  getUploadFilePath,
+  uploadFileExists,
+} from '@/lib/storage'
 
 sharp.cache(false)
 
-interface Point {
-  x: number
-  y: number
-}
+const PointSchema = z.object({
+  x: z.number().min(0).max(1),
+  y: z.number().min(0).max(1),
+})
 
-interface CropRequest {
-  id: string
-  points: Point[]
-  rotation: number
-}
+const CropRequestSchema = z.union([
+  z.object({
+    id: z.string().refine(isValidUuid, 'Invalid document ID'),
+    restore: z.literal(true),
+  }),
+  z.object({
+    id: z.string().refine(isValidUuid, 'Invalid document ID'),
+    restore: z.literal(false).optional(),
+    points: z.array(PointSchema).length(4),
+    rotation: z
+      .number()
+      .refine((v) => [0, 90, 180, 270].includes(((v % 360) + 360) % 360), {
+        message: 'Rotation must be a multiple of 90 degrees',
+      }),
+  }),
+])
 
 export async function POST(request: Request) {
   try {
-    const { id, points, rotation } = (await request.json()) as CropRequest
+    const rawBody = await request.json()
+    const parsed = CropRequestSchema.safeParse(rawBody)
 
-    if (!id || !points || points.length !== 4) {
-      return NextResponse.json({ error: "Missing required fields" }, { status: 400 })
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: 'Invalid crop request', details: parsed.error.flatten() },
+        { status: 400 }
+      )
     }
 
-    const uploadsDir = path.join(process.cwd(), "public", "uploads")
-    const inputPath = path.join(uploadsDir, `${id}.png`)
-    const tempPath = path.join(uploadsDir, `temp_${id}.png`)
+    const data = parsed.data
+    const workName = `${data.id}.png`
+    const origName = `orig_${data.id}.png`
+    const thumbName = `thumb_${data.id}.png`
 
-    // Get the image metadata
-    const metadata = await sharp(inputPath).metadata();
-    if (!metadata || !metadata.width || !metadata.height) {
-      throw new Error("Unable to get image dimensions");
+    if (!(await uploadFileExists(workName))) {
+      return NextResponse.json({ error: 'Document not found' }, { status: 404 })
     }
 
-    // Adjust metadata if rotated for coordinate calculation
-    const isRotated = rotation === 90 || rotation === 270;
-    const workingWidth = isRotated ? metadata.height : metadata.width;
-    const workingHeight = isRotated ? metadata.width : metadata.height;
+    // Non-destructive Restore Original mode
+    if (data.restore) {
+      if (!(await uploadFileExists(origName))) {
+        return NextResponse.json(
+          { error: 'Original backup not found' },
+          { status: 404 }
+        )
+      }
+      await copyUploadFile(origName, workName)
+      await sharp(getUploadFilePath(workName))
+        .resize(400, 400, { fit: 'inside', withoutEnlargement: true })
+        .png({ compressionLevel: 8 })
+        .toFile(getUploadFilePath(thumbName))
 
-    // Convert normalized points to actual pixel coordinates
-    const actualPoints = points.map((point) => ({
-      x: Math.round(point.x * workingWidth!),
-      y: Math.round(point.y * workingHeight!),
-    }));
-
-    const left = Math.max(0, Math.min(...actualPoints.map((p) => p.x)));
-    const top = Math.max(0, Math.min(...actualPoints.map((p) => p.y)));
-    const right = Math.min(workingWidth!, Math.max(...actualPoints.map((p) => p.x)));
-    const bottom = Math.min(workingHeight!, Math.max(...actualPoints.map((p) => p.y)));
-    
-    const width = right - left;
-    const height = bottom - top;
-
-    if (width <= 0 || height <= 0) {
-       throw new Error("Invalid crop area");
+      return NextResponse.json({ success: true, restored: true })
     }
 
-    // Process the image
+    const inputPath = getUploadFilePath(workName)
+    const tempName = `temp_${data.id}.png`
+    const tempPath = getUploadFilePath(tempName)
+    const thumbPath = getUploadFilePath(thumbName)
+
+    const rotation = ((data.rotation % 360) + 360) % 360
+    const metadata = await sharp(inputPath).metadata()
+
+    if (!metadata.width || !metadata.height) {
+      return NextResponse.json(
+        { error: 'Unable to read image dimensions' },
+        { status: 400 }
+      )
+    }
+
+    const isRotated = rotation === 90 || rotation === 270
+    const workingWidth = isRotated ? metadata.height : metadata.width
+    const workingHeight = isRotated ? metadata.width : metadata.height
+
+    const actualPoints = data.points.map((p) => ({
+      x: Math.round(p.x * workingWidth),
+      y: Math.round(p.y * workingHeight),
+    }))
+
+    const left = Math.max(0, Math.min(...actualPoints.map((p) => p.x)))
+    const top = Math.max(0, Math.min(...actualPoints.map((p) => p.y)))
+    const right = Math.min(workingWidth, Math.max(...actualPoints.map((p) => p.x)))
+    const bottom = Math.min(
+      workingHeight,
+      Math.max(...actualPoints.map((p) => p.y))
+    )
+
+    const width = right - left
+    const height = bottom - top
+
+    if (width < 10 || height < 10) {
+      return NextResponse.json(
+        { error: 'Selected crop area is too small' },
+        { status: 400 }
+      )
+    }
+
     await sharp(inputPath)
-      .rotate(rotation || 0)
-      .extract({
-        left,
-        top,
-        width,
-        height,
-      })
+      .rotate(rotation)
+      .extract({ left, top, width, height })
+      .png({ compressionLevel: 6 })
       .toFile(tempPath)
 
-    // Replace the original file with the cropped version
-    // Use copy and unlink for better reliability on Windows than rename
-    await fs.copyFile(tempPath, inputPath)
-    await fs.unlink(tempPath)
+    // Copy + unlink for Windows file-lock safety
+    await copyUploadFile(tempName, workName)
+    await deleteUploadFile(tempName)
+
+    // Refresh thumbnail so editor filmstrip stays accurate
+    await sharp(inputPath)
+      .resize(400, 400, { fit: 'inside', withoutEnlargement: true })
+      .png({ compressionLevel: 8 })
+      .toFile(thumbPath)
 
     return NextResponse.json({ success: true })
   } catch (error) {
-    console.error("Error cropping image:", error)
+    console.error('Error cropping image:', error)
     return NextResponse.json(
-      {
-        error: "Error cropping image",
-        details: (error as Error).message,
-      },
-      { status: 500 },
+      { error: 'Failed to crop image' },
+      { status: 500 }
     )
   }
 }
-

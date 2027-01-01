@@ -1,56 +1,149 @@
-"use client"
+'use client'
 
-import Link from "next/link"
-import { ScanIcon, Moon, Sun } from 'lucide-react'
-import { Button } from "@/components/ui/button"
-import { useTheme } from "next-themes"
+import { useEffect, useState } from 'react'
+import Link from 'next/link'
+import { usePathname } from 'next/navigation'
+import { Moon, Sun, ArrowUpRight, Menu, X } from 'lucide-react'
+import { useTheme } from 'next-themes'
+
+const NAV_LINKS = [
+  { label: 'Capabilities', href: '#capabilities' },
+  { label: '3D Optical', href: '#manifesto' },
+  { label: 'Presets', href: '#presets' },
+  { label: 'Workflow', href: '#workflow' },
+  { label: 'FAQ', href: '#faq' },
+]
 
 export function Navbar() {
   const { theme, setTheme } = useTheme()
+  const pathname = usePathname()
+  const isLanding = pathname === '/'
+
+  const [hidden, setHidden] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [mounted, setMounted] = useState(false)
+
+  useEffect(() => {
+    setMounted(true)
+  }, [])
+
+  // Auto-hide header when scrolling down on landing page
+  useEffect(() => {
+    if (!isLanding) return
+    let lastY = window.scrollY
+    let upAccum = 0
+
+    const onScroll = () => {
+      const y = window.scrollY
+      const delta = y - lastY
+      lastY = y
+
+      if (menuOpen || y < 120) {
+        setHidden(false)
+        upAccum = 0
+        return
+      }
+      if (delta > 0) {
+        upAccum = 0
+        setHidden(true)
+      } else if (delta < 0) {
+        upAccum -= delta
+        if (upAccum > 8) setHidden(false)
+      }
+    }
+
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [isLanding, menuOpen])
+
+  // Landing-only navbar: Studio (/edit) and Result (/result) use their own single command header
+  if (!isLanding) return null
 
   const toggleTheme = () => {
     setTheme(theme === 'dark' ? 'light' : 'dark')
   }
 
   return (
-    <nav className="sticky top-0 z-50 glass border-b">
-      <div className="container mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16">
-          <div className="flex items-center">
-            <Link href="/" className="flex items-center space-x-2 group">
-              <div className="p-2 bg-primary/10 rounded-xl group-hover:bg-primary group-hover:scale-110 group-hover:rotate-3 transition-all duration-300">
-                <ScanIcon className="h-6 w-6 text-primary group-hover:text-primary-foreground transition-colors" />
-              </div>
-              <span className="font-bold text-xl tracking-tight group-hover:text-primary transition-colors">CamScanner</span>
-            </Link>
-          </div>
-          <div className="flex items-center space-x-4">
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={toggleTheme}
-              className="rounded-full"
-              aria-label="Toggle Theme"
-            >
-              <Sun className="h-[1.2rem] w-[1.2rem] rotate-0 scale-100 transition-all dark:-rotate-90 dark:scale-0" />
-              <Moon className="absolute h-[1.2rem] w-[1.2rem] rotate-90 scale-0 transition-all dark:rotate-0 dark:scale-100" />
-              <span className="sr-only">Toggle Theme</span>
-            </Button>
+    <header
+      className={`site-head sticky top-0 z-40 h-16 border-b border-border bg-paper/95 dark:bg-[#0f131d]/95 backdrop-blur-md ${
+        hidden ? 'is-hidden' : ''
+      }`}
+    >
+      <div className="mx-auto flex h-full max-w-[1360px] items-center justify-between px-4 sm:px-6 lg:px-10">
+        <Link
+          href="/"
+          className="group flex items-center gap-3"
+          aria-label="CamScanner home"
+        >
+          <span className="flex items-center gap-0.5" aria-hidden="true">
+            <span className="block h-5 w-5 rounded-tl-full bg-emeraldScan transition-transform duration-300 group-hover:-rotate-90" />
+            <span className="block h-5 w-5 rounded-full bg-[#171c28] dark:bg-white/85 transition-transform duration-300 group-hover:scale-90" />
+          </span>
+          <span className="font-display text-xl font-black uppercase tracking-tight text-foreground">
+            camscanner
+          </span>
+        </Link>
 
-            <Link
-              href="https://github.com/mochrks"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center justify-center rounded-full w-10 h-10 bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:text-primary dark:hover:text-primary transition-colors"
+        <nav className="hidden md:flex items-center gap-7" aria-label="Main">
+          {NAV_LINKS.map((item) => (
+            <a
+              key={item.href}
+              href={item.href}
+              className="modulo-link text-sm text-foreground"
             >
-              <span className="sr-only">GitHub</span>
-              <svg className="h-5 w-5" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                <path fillRule="evenodd" d="M12 .297c-6.627 0-12 5.373-12 12 0 5.304 3.438 9.801 8.205 11.387.6.111.82-.26.82-.577 0-.285-.011-1.236-.017-2.236-3.338.724-4.043-1.607-4.043-1.607-.546-1.384-1.333-1.754-1.333-1.754-1.089-.743.083-.728.083-.728 1.205.085 1.838 1.237 1.838 1.237 1.068 1.831 2.8 1.303 3.48.995.107-.774.418-1.303.76-1.603-2.665-.303-5.467-1.332-5.467-5.93 0-1.312.469-2.384 1.236-3.22-.124-.303-.536-1.529.117-3.176 0 0 1.007-.322 3.299 1.229.956-.266 1.986-.398 3.006-.402 1.02.004 2.05.136 3.006.402 2.292-1.551 3.299-1.229 3.299-1.229.653 1.647.242 2.873.118 3.176.769.836 1.236 1.908 1.236 3.22 0 4.609-2.805 5.623-5.474 5.918.43.371.815 1.102.815 2.222 0 1.604-.014 2.898-.014 3.287 0 .318.218.692.825.576C20.565 22.1 24 17.604 24 12.297c0-6.627-5.373-12-12-12z" clipRule="evenodd" />
-              </svg>
-            </Link>
-          </div>
+              {item.label}
+            </a>
+          ))}
+        </nav>
+
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label="Toggle color theme"
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-border bg-card text-foreground transition-colors hover:border-emeraldScan active:scale-95"
+          >
+            {mounted && theme === 'dark' ? (
+              <Sun className="h-4 w-4" />
+            ) : (
+              <Moon className="h-4 w-4" />
+            )}
+          </button>
+
+          <a
+            href="#upload-hub"
+            className="pill-btn h-9 px-5 bg-emeraldScan text-white text-xs hover:brightness-110"
+          >
+            <span>Scan Now</span>
+            <ArrowUpRight className="h-4 w-4" />
+          </a>
+
+          <button
+            type="button"
+            onClick={() => setMenuOpen((prev) => !prev)}
+            aria-expanded={menuOpen}
+            aria-label="Toggle navigation menu"
+            className="flex md:hidden h-9 w-9 items-center justify-center rounded-full border border-border bg-card text-foreground"
+          >
+            {menuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+          </button>
         </div>
       </div>
-    </nav>
+
+      {menuOpen && (
+        <div className="md:hidden border-b border-border bg-paper dark:bg-[#0f131d] text-foreground px-6 py-5 space-y-3">
+          {NAV_LINKS.map((item) => (
+            <a
+              key={item.href}
+              href={item.href}
+              onClick={() => setMenuOpen(false)}
+              className="block font-display text-2xl font-black uppercase tracking-tight"
+            >
+              {item.label}
+            </a>
+          ))}
+        </div>
+      )}
+    </header>
   )
 }

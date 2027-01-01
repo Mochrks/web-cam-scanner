@@ -1,88 +1,104 @@
-import { NextResponse } from "next/server"
-import sharp from "sharp"
-import path from "path"
-import fs from "fs/promises"
+import { NextResponse } from 'next/server'
+import sharp from 'sharp'
+import { z } from 'zod'
+import { isValidUuid } from '@/lib/security'
+import { getUploadFilePath, uploadFileExists } from '@/lib/storage'
 
 sharp.cache(false)
 
+const ProcessRequestSchema = z.object({
+  id: z.string().refine(isValidUuid, 'Invalid document ID'),
+  brightness: z.number().min(-100).max(100).default(10),
+  contrast: z.number().min(-100).max(100).default(35),
+  saturation: z.number().min(-100).max(100).default(0),
+  sharpness: z.number().min(0).max(100).default(25),
+  hueRotate: z.number().min(0).max(360).default(0),
+  sepia: z.number().min(0).max(100).default(0),
+  invert: z.boolean().default(false),
+  isColor: z.boolean().default(false),
+})
+
 export async function POST(request: Request) {
   try {
-    const { id, brightness, contrast, saturation, sharpness, isColor, hueRotate, sepia, invert } = await request.json()
+    const rawBody = await request.json()
+    const parsed = ProcessRequestSchema.safeParse(rawBody)
 
-    if (!id) {
-      return NextResponse.json({ error: "No image ID provided" }, { status: 400 })
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: 'Invalid filter parameters', details: parsed.error.flatten() },
+        { status: 400 }
+      )
     }
 
-    const uploadsDir = path.join(process.cwd(), "public", "uploads")
-    const inputPath = path.join(uploadsDir, `${id}.png`)
-    const outputPath = path.join(uploadsDir, `processed_${id}.png`)
+    const {
+      id,
+      brightness,
+      contrast,
+      saturation,
+      sharpness,
+      hueRotate,
+      sepia,
+      invert,
+      isColor,
+    } = parsed.data
 
-    // Check if input file exists
-    try {
-      await fs.access(inputPath)
-    } catch {
-      return NextResponse.json({ error: "Input file not found" }, { status: 404 })
+    const inputName = `${id}.png`
+    if (!(await uploadFileExists(inputName))) {
+      return NextResponse.json({ error: 'Input document not found' }, { status: 404 })
     }
+
+    const inputPath = getUploadFilePath(inputName)
+    const outputPath = getUploadFilePath(`processed_${id}.png`)
 
     let imageProcessor = sharp(inputPath)
 
-    // Apply adjustments
-    // Grayscale
     if (!isColor) {
       imageProcessor = imageProcessor.grayscale()
     }
 
-    // Brightness and Saturation
+    // Clamp brightness/saturation > 0 so Sharp modulate never throws at -100
+    const brightnessFactor = Math.max(0.05, 1 + brightness / 100)
+    const saturationFactor = Math.max(0.0, 1 + saturation / 100)
+
     imageProcessor = imageProcessor.modulate({
-      brightness: (Number(brightness) / 100) + 1,
-      saturation: (Number(saturation) / 100) + 1,
-      hue: Number(hueRotate) || 0
+      brightness: brightnessFactor,
+      saturation: saturationFactor,
+      hue: Math.round(hueRotate),
     })
 
-    // Contrast logic (using .linear for better control)
-    const contrastVal = Number(contrast)
-    if (contrastVal !== 0) {
-      const factor = (259 * (contrastVal + 255)) / (255 * (259 - contrastVal))
+    if (contrast !== 0) {
+      const clampedContrast = Math.max(-100, Math.min(100, contrast))
+      const factor = (259 * (clampedContrast + 255)) / (255 * (259 - clampedContrast))
       imageProcessor = imageProcessor.linear(factor, -(128 * factor) + 128)
     }
 
-    // Sharpness
-    if (sharpness && Number(sharpness) > 0) {
+    if (sharpness > 0) {
       imageProcessor = imageProcessor.sharpen({
-        sigma: Number(sharpness) / 50,
+        sigma: Math.max(0.3, sharpness / 45),
       })
     }
 
-    // Invert
     if (invert) {
-      imageProcessor = imageProcessor.negate()
+      imageProcessor = imageProcessor.negate({ alpha: false })
     }
 
-    // Sepia (Simulated via tint/color balance if needed, but CSS filter is easier for preview)
-    // For final output, we can use a color matrix if sharp supports it easily
-    // Sharp's .recomb() can be used for custom color matrices (sepia matrix)
-    if (sepia && Number(sepia) > 0) {
-      const sepiaFactor = Number(sepia) / 100
+    if (sepia > 0) {
+      const s = sepia / 100
       imageProcessor = imageProcessor.recomb([
-        [0.393 + 0.607 * (1 - sepiaFactor), 0.769 - 0.769 * (1 - sepiaFactor), 0.189 - 0.189 * (1 - sepiaFactor)],
-        [0.349 - 0.349 * (1 - sepiaFactor), 0.686 + 0.314 * (1 - sepiaFactor), 0.168 - 0.168 * (1 - sepiaFactor)],
-        [0.272 - 0.272 * (1 - sepiaFactor), 0.534 - 0.534 * (1 - sepiaFactor), 0.131 + 0.869 * (1 - sepiaFactor)]
+        [0.393 + 0.607 * (1 - s), 0.769 - 0.769 * (1 - s), 0.189 - 0.189 * (1 - s)],
+        [0.349 - 0.349 * (1 - s), 0.686 + 0.314 * (1 - s), 0.168 - 0.168 * (1 - s)],
+        [0.272 - 0.272 * (1 - s), 0.534 - 0.534 * (1 - s), 0.131 + 0.869 * (1 - s)],
       ])
     }
 
-    // Save the processed image
-    await imageProcessor.toFile(outputPath)
+    await imageProcessor.png({ compressionLevel: 6 }).toFile(outputPath)
 
     return NextResponse.json({ success: true, id })
   } catch (error) {
-    console.error("Error processing image:", error)
+    console.error('Error processing image:', error)
     return NextResponse.json(
-      {
-        error: "Error processing image",
-        details: (error as Error).message,
-      },
-      { status: 500 },
+      { error: 'Failed to process image' },
+      { status: 500 }
     )
   }
 }
-

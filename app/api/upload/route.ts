@@ -1,48 +1,70 @@
-import { NextResponse } from "next/server"
-import sharp from "sharp"
-import { v4 as uuidv4 } from "uuid"
-import path from "path"
-import fs from "fs/promises"
+import { NextResponse } from 'next/server'
+import sharp from 'sharp'
+import { v4 as uuidv4 } from 'uuid'
+import {
+  MAX_UPLOAD_BYTES,
+  hasValidImageMagicBytes,
+} from '@/lib/security'
+import { ensureUploadsDir, getUploadFilePath } from '@/lib/storage'
+import { maybeCleanupUploads } from '@/lib/cleanup'
+
+sharp.cache(false)
 
 export async function POST(request: Request) {
   try {
     const formData = await request.formData()
-    const file = formData.get("file") as File
+    const file = formData.get('file')
 
-    if (!file) {
-      return NextResponse.json({ error: "No file uploaded" }, { status: 400 })
+    if (!(file instanceof File)) {
+      return NextResponse.json({ error: 'No file uploaded' }, { status: 400 })
     }
 
-    // Create uploads directory if it doesn't exist
-    const uploadsDir = path.join(process.cwd(), "public", "uploads")
-    await fs.mkdir(uploadsDir, { recursive: true })
+    if (file.size === 0 || file.size > MAX_UPLOAD_BYTES) {
+      return NextResponse.json(
+        { error: 'File must be between 1 byte and 10 MB' },
+        { status: 400 }
+      )
+    }
 
     const buffer = Buffer.from(await file.arrayBuffer())
+    if (!hasValidImageMagicBytes(buffer)) {
+      return NextResponse.json(
+        { error: 'Unsupported or invalid image file format' },
+        { status: 400 }
+      )
+    }
+
+    await ensureUploadsDir()
+
     const id = uuidv4()
-    const filename = `${id}.png`
+    const workPath = getUploadFilePath(`${id}.png`)
+    const origPath = getUploadFilePath(`orig_${id}.png`)
+    const thumbPath = getUploadFilePath(`thumb_${id}.png`)
 
-    // Process the image: Save original and thumbnail
-    const sharpImage = sharp(buffer)
-    
-    // Save original (without destructive grayscale)
-    await sharpImage
-      .toFile(path.join(uploadsDir, filename))
+    // Normalize orientation from EXIF & convert cleanly to PNG
+    const normalizedBuffer = await sharp(buffer)
+      .rotate()
+      .png({ compressionLevel: 6 })
+      .toBuffer()
 
-    // Save thumbnail (smaller, faster to load)
-    await sharpImage
-      .resize(400, 400, { fit: 'inside', withoutEnlargement: true })
-      .toFile(path.join(uploadsDir, `thumb_${filename}`))
+    await Promise.all([
+      sharp(normalizedBuffer).toFile(workPath),
+      sharp(normalizedBuffer).toFile(origPath),
+      sharp(normalizedBuffer)
+        .resize(400, 400, { fit: 'inside', withoutEnlargement: true })
+        .png({ compressionLevel: 8 })
+        .toFile(thumbPath),
+    ])
+
+    // Opportunistic TTL cleanup without blocking upload response
+    void maybeCleanupUploads()
 
     return NextResponse.json({ id })
   } catch (error) {
-    console.error("Error in upload route:", error)
+    console.error('Error in upload route:', error)
     return NextResponse.json(
-      {
-        error: "Error uploading image",
-        details: (error as Error).message,
-      },
-      { status: 500 },
+      { error: 'Failed to process uploaded image' },
+      { status: 500 }
     )
   }
 }
-

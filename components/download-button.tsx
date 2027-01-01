@@ -1,21 +1,90 @@
-"use client"
+'use client'
 
-import { Button } from "@/components/ui/button"
-import { Download } from "lucide-react"
+import { useState } from 'react'
+import JSZip from 'jszip'
+import {
+  Download,
+  FileText,
+  FolderArchive,
+  Image as ImageIcon,
+  Share2,
+  Check,
+  Loader2,
+  AlertCircle,
+} from 'lucide-react'
+import { generateMultiPagePdf } from '@/lib/pdf-export'
 
-import { useState } from "react"
-import JSZip from "jszip"
+function slugifyTitle(title: string): string {
+  const clean = title
+    .trim()
+    .replace(/[^a-zA-Z0-9-_ ]+/g, '')
+    .replace(/\s+/g, '_')
+    .slice(0, 48)
+  return clean || 'camscanner_export'
+}
 
-export function DownloadButton({ id, ids }: { id?: string, ids?: string[] }) {
-  const [zipping, setZipping] = useState(false)
+function triggerBlobDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  setTimeout(() => URL.revokeObjectURL(url), 4000)
+}
 
-  const handleDownload = () => {
-    const list = ids || (id ? [id] : [])
+async function convertPngToJpgBlob(src: string, quality: number): Promise<Blob> {
+  const img = new Image()
+  img.crossOrigin = 'anonymous'
+  await new Promise<void>((resolve, reject) => {
+    img.onload = () => resolve()
+    img.onerror = () => reject(new Error('Failed to load image for JPG export'))
+    img.src = src
+  })
+
+  const canvas = document.createElement('canvas')
+  canvas.width = img.naturalWidth
+  canvas.height = img.naturalHeight
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('Canvas 2D unavailable')
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  ctx.drawImage(img, 0, 0)
+
+  return new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => (blob ? resolve(blob) : reject(new Error('JPG encoding failed'))),
+      'image/jpeg',
+      quality
+    )
+  })
+}
+
+export function DownloadButton({
+  id,
+  ids,
+  docTitle = 'Scanned Document',
+}: {
+  id?: string
+  ids?: string[]
+  docTitle?: string
+}) {
+  const list = ids && ids.length > 0 ? ids : id ? [id] : []
+  const fileBase = slugifyTitle(docTitle)
+
+  const [busyMode, setBusyMode] = useState<'pdf' | 'zip' | 'jpg' | null>(null)
+  const [jpgQuality, setJpgQuality] = useState<number>(0.92)
+  const [shareStatus, setShareStatus] = useState<'idle' | 'shared' | 'copied'>('idle')
+  const [error, setError] = useState<string | null>(null)
+
+  const handleDownloadPng = () => {
+    setError(null)
     list.forEach((fileId, index) => {
       setTimeout(() => {
-        const link = document.createElement("a")
-        link.href = `/uploads/processed_${fileId}.png`
-        link.download = `processed_scan_${fileId}.png`
+        const link = document.createElement('a')
+        link.href = `/api/uploads/processed_${fileId}.png`
+        link.download = `${fileBase}_page_${String(index + 1).padStart(2, '0')}.png`
         document.body.appendChild(link)
         link.click()
         document.body.removeChild(link)
@@ -23,64 +92,233 @@ export function DownloadButton({ id, ids }: { id?: string, ids?: string[] }) {
     })
   }
 
-  const handleDownloadZip = async () => {
-    const list = ids || (id ? [id] : [])
+  const handleDownloadPdf = async () => {
     if (list.length === 0) return
-
-    setZipping(true)
-    const zip = new JSZip()
-    const folder = zip.folder("scans")
-
+    setBusyMode('pdf')
+    setError(null)
     try {
-      const promises = list.map(async (fileId, index) => {
-        const response = await fetch(`/uploads/processed_${fileId}.png`)
-        const blob = await response.blob()
-        folder?.file(`scan_${index + 1}.png`, blob)
-      })
-
-      await Promise.all(promises)
-      const content = await zip.generateAsync({ type: "blob" })
-
-      const link = document.createElement("a")
-      link.href = URL.createObjectURL(content)
-      link.download = `camscanner_batch_${Date.now()}.zip`
-      document.body.appendChild(link)
-      link.click()
-      document.body.removeChild(link)
-    } catch (error) {
-      console.error("Error creating ZIP:", error)
+      const pdfBlob = await generateMultiPagePdf(list, { pageMode: 'a4' })
+      triggerBlobDownload(pdfBlob, `${fileBase}.pdf`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'PDF generation failed')
     } finally {
-      setZipping(false)
+      setBusyMode(null)
+    }
+  }
+
+  const handleDownloadZip = async () => {
+    if (list.length === 0) return
+    setBusyMode('zip')
+    setError(null)
+    try {
+      const zip = new JSZip()
+      const folder = zip.folder(fileBase)
+      await Promise.all(
+        list.map(async (fileId, index) => {
+          const res = await fetch(`/api/uploads/processed_${fileId}.png`, {
+            cache: 'no-store',
+          })
+          if (!res.ok) throw new Error(`Missing page ${index + 1}`)
+          const blob = await res.blob()
+          folder?.file(`${fileBase}_${String(index + 1).padStart(2, '0')}.png`, blob)
+        })
+      )
+      const content = await zip.generateAsync({ type: 'blob' })
+      triggerBlobDownload(content, `${fileBase}_png_batch.zip`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'ZIP creation failed')
+    } finally {
+      setBusyMode(null)
+    }
+  }
+
+  const handleDownloadJpg = async () => {
+    if (list.length === 0) return
+    setBusyMode('jpg')
+    setError(null)
+    try {
+      if (list.length === 1) {
+        const blob = await convertPngToJpgBlob(
+          `/api/uploads/processed_${list[0]}.png`,
+          jpgQuality
+        )
+        triggerBlobDownload(blob, `${fileBase}.jpg`)
+      } else {
+        const zip = new JSZip()
+        const folder = zip.folder(`${fileBase}_jpg`)
+        for (let i = 0; i < list.length; i++) {
+          const blob = await convertPngToJpgBlob(
+            `/api/uploads/processed_${list[i]}.png`,
+            jpgQuality
+          )
+          folder?.file(`${fileBase}_${String(i + 1).padStart(2, '0')}.jpg`, blob)
+        }
+        const archive = await zip.generateAsync({ type: 'blob' })
+        triggerBlobDownload(archive, `${fileBase}_jpg_batch.zip`)
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'JPG export failed')
+    } finally {
+      setBusyMode(null)
+    }
+  }
+
+  const handleShare = async () => {
+    setError(null)
+    const shareUrl = window.location.href
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title: docTitle,
+          text: `${list.length} scanned document ${list.length === 1 ? 'page' : 'pages'} ready.`,
+          url: shareUrl,
+        })
+        setShareStatus('shared')
+      } else {
+        await navigator.clipboard.writeText(shareUrl)
+        setShareStatus('copied')
+      }
+      setTimeout(() => setShareStatus('idle'), 2500)
+    } catch (err) {
+      if ((err as Error)?.name !== 'AbortError') {
+        try {
+          await navigator.clipboard.writeText(shareUrl)
+          setShareStatus('copied')
+          setTimeout(() => setShareStatus('idle'), 2500)
+        } catch {
+          setError('Unable to copy link in this browser context')
+        }
+      }
     }
   }
 
   return (
-    <div className="flex flex-col gap-4 w-full">
-      <Button
-        onClick={handleDownload}
-        disabled={zipping}
-        className="w-full h-14 rounded-2xl gap-3 text-lg font-bold btn-premium shadow-lg shadow-primary/20 bg-primary text-primary-foreground"
+    <div className="space-y-3 w-full">
+      {/* Primary CTA: Multi-Page PDF */}
+      <button
+        type="button"
+        onClick={handleDownloadPdf}
+        disabled={busyMode !== null}
+        className="pill-btn w-full h-12 bg-emeraldScan text-white text-xs shadow-sm hover:brightness-110 disabled:opacity-60"
       >
-        <Download className="h-5 w-5" />
-        {ids && ids.length > 1 ? `Download All (${ids.length} Files)` : "Download Scan"}
-      </Button>
+        {busyMode === 'pdf' ? (
+          <Loader2 className="h-4 w-4 animate-spin" />
+        ) : (
+          <FileText className="h-4 w-4" />
+        )}
+        <span>
+          {busyMode === 'pdf'
+            ? 'Building A4 PDF...'
+            : list.length > 1
+            ? `Export Single PDF (${list.length} Pages)`
+            : 'Export as A4 PDF'}
+        </span>
+      </button>
 
-      {ids && ids.length > 1 && (
-        <Button
-          variant="outline"
+      {/* Lossless PNG */}
+      <button
+        type="button"
+        onClick={handleDownloadPng}
+        disabled={busyMode !== null}
+        className="pill-btn w-full h-11 border border-border bg-[#171c28] text-white dark:bg-white/10 text-xs hover:brightness-110 disabled:opacity-60"
+      >
+        <Download className="h-4 w-4" />
+        <span>
+          {list.length > 1 ? `Download All PNG (${list.length} Files)` : 'Download Lossless PNG'}
+        </span>
+      </button>
+
+      {/* Batch ZIP */}
+      {list.length > 1 && (
+        <button
+          type="button"
           onClick={handleDownloadZip}
-          disabled={zipping}
-          className="w-full h-14 rounded-2xl gap-3 text-lg font-bold border-2 border-primary/20 hover:bg-primary/5 transition-all"
+          disabled={busyMode !== null}
+          className="pill-btn w-full h-11 border border-border bg-muted text-foreground text-xs hover:border-emeraldScan disabled:opacity-60"
         >
-          {zipping ? (
-            <div className="w-5 h-5 border-2 border-primary/20 border-t-primary rounded-full animate-spin" />
+          {busyMode === 'zip' ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
           ) : (
-            <Download className="h-5 w-5 text-primary" />
+            <FolderArchive className="h-4 w-4 text-emeraldScan" />
           )}
-          {zipping ? "Creating ZIP..." : "Download as ZIP (Fast)"}
-        </Button>
+          <span>{busyMode === 'zip' ? 'Packaging ZIP...' : 'Download PNG Batch as ZIP'}</span>
+        </button>
+      )}
+
+      {/* Compact JPG */}
+      <div className="rounded-xl border border-border bg-background/60 p-3 space-y-2.5">
+        <div className="flex items-center justify-between font-mono text-[10px] font-bold uppercase text-muted-foreground">
+          <span>JPG Compression</span>
+          <div className="flex gap-1.5">
+            {[
+              { label: 'High 92%', val: 0.92 },
+              { label: 'Compact 75%', val: 0.75 },
+            ].map((opt) => (
+              <button
+                key={opt.label}
+                type="button"
+                onClick={() => setJpgQuality(opt.val)}
+                className={`rounded px-2 py-0.5 border ${
+                  jpgQuality === opt.val
+                    ? 'border-emeraldScan bg-emeraldScan/15 text-emeraldScan'
+                    : 'border-border opacity-70'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={handleDownloadJpg}
+          disabled={busyMode !== null}
+          className="pill-btn w-full h-9 border border-border bg-card text-foreground text-xs hover:border-emeraldScan disabled:opacity-60"
+        >
+          {busyMode === 'jpg' ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <ImageIcon className="h-3.5 w-3.5 text-muted-foreground" />
+          )}
+          <span>
+            {busyMode === 'jpg'
+              ? 'Encoding JPG...'
+              : list.length > 1
+              ? 'Download JPG Bundle (ZIP)'
+              : 'Download Compact JPG'}
+          </span>
+        </button>
+      </div>
+
+      {/* Share Batch */}
+      <button
+        type="button"
+        onClick={handleShare}
+        className="pill-btn w-full h-10 border border-border bg-transparent text-xs hover:border-emeraldScan hover:text-emeraldScan"
+      >
+        {shareStatus !== 'idle' ? (
+          <Check className="h-4 w-4 text-emeraldScan" />
+        ) : (
+          <Share2 className="h-4 w-4" />
+        )}
+        <span>
+          {shareStatus === 'copied'
+            ? 'Session Link Copied!'
+            : shareStatus === 'shared'
+            ? 'Shared Successfully!'
+            : 'Share Session Link'}
+        </span>
+      </button>
+
+      {error && (
+        <div
+          role="alert"
+          className="flex items-center gap-2 rounded-lg border border-pinkCrop/50 bg-pinkCrop/10 px-3 py-2 text-xs font-semibold"
+        >
+          <AlertCircle className="h-4 w-4 text-pinkCrop shrink-0" />
+          <span>{error}</span>
+        </div>
       )}
     </div>
   )
 }
-

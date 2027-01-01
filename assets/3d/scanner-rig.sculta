@@ -1,0 +1,329 @@
+# MODULO-SCAN 01 — Precision Optical Document Scanner Rig
+# Mode B Multi-Part Hero Prop for Three.js / R3F + GSAP ScrollTrigger
+units("mm")
+
+# Master dimensions
+W = 220.0
+D = 300.0
+base_z0 = 4.0
+base_h = 18.0
+top_z = base_z0 + base_h   # 22.0 mm
+
+# ---------------------------------------------------------------------------
+# 1. BASE CHASSIS & RUBBER FEET (group: scanner/base)
+# ---------------------------------------------------------------------------
+_foot = cyl(8.5, 4.0, segs=24, z0=0.0)
+  | mat("rubber_ink", color=(0.07, 0.08, 0.14), metallic=0.05, roughness=0.88)
+rubber_feet = inst(
+  _foot,
+  at=[(-86, -124, 0), (86, -124, 0), (-86, 124, 0), (86, 124, 0)],
+  group="scanner/base",
+  name="rubber_foot"
+)
+
+_body_plan = fillet2d([
+  (-W/2, -D/2, 14),
+  ( W/2, -D/2, 14),
+  ( W/2,  D/2, 14),
+  (-W/2,  D/2, 14)
+], segs=8)
+
+_bay_plan = fillet2d([
+  (-90, -124, 5),
+  ( 90, -124, 5),
+  ( 90,  124, 5),
+  (-90,  124, 5)
+], segs=6)
+
+_bay_cut = extrude2d(_bay_plan, 17.5, top_z + 2.0)
+_usbc_cut = box(14.0, 12.0, 5.0, at=(0, D/2 - 2.0, 12.0))
+_slot_cut = box(156.0, 26.0, 6.5, at=(0, D/2 - 6.0, 11.5))
+
+base_bed = extrude2d(_body_plan, base_z0, top_z)
+  | cut(_bay_cut)
+  | cut(_usbc_cut)
+  | cut(_slot_cut)
+  | mat("midnight_ink", color=(0.094, 0.110, 0.212), metallic=0.18, roughness=0.58)
+  | intent("seated")
+  | group("scanner/base", pivot="center")
+
+# Satin aluminum perimeter bezel collar
+_bezel_outer = fillet2d([
+  (-W/2 + 2.0, -D/2 + 2.0, 12),
+  ( W/2 - 2.0, -D/2 + 2.0, 12),
+  ( W/2 - 2.0,  D/2 - 2.0, 12),
+  (-W/2 + 2.0,  D/2 - 2.0, 12)
+], segs=8)
+_bezel_inner = fillet2d([
+  (-90.5, -124.5, 5),
+  ( 90.5, -124.5, 5),
+  ( 90.5,  124.5, 5),
+  (-90.5,  124.5, 5)
+], segs=6)
+
+bezel_frame = extrude2d(_bezel_outer, top_z, top_z + 3.0)
+  | cut(extrude2d(_bezel_inner, top_z - 1.0, top_z + 4.0))
+  | mat("satin_aluminum", color=(0.86, 0.89, 0.92), metallic=0.86, roughness=0.24)
+  | intent("seated")
+  | group("scanner/base", pivot="center")
+
+# Tactile Modulo Control Buttons on front bezel (y = -137)
+_scan_btn_plan = fillet2d([(-17, -4.5, 4.4), (17, -4.5, 4.4), (17, 4.5, 4.4), (-17, 4.5, 4.4)], segs=6)
+btn_scan = extrude2d(_scan_btn_plan, top_z + 2.8, top_z + 5.6)
+  | move(-52, -137, 0)
+  | mat("scan_emerald", color=(0.0, 0.784, 0.510), metallic=0.12, roughness=0.32)
+  | intent("seated")
+  | group("scanner/base")
+
+btn_rotate = cyl(4.8, 2.8, segs=24, z0=top_z + 2.8)
+  | move(-20, -137, 0)
+  | mat("signal_amber", color=(1.0, 0.659, 0.008), metallic=0.15, roughness=0.32)
+  | intent("seated")
+  | group("scanner/base")
+
+btn_mode = cyl(4.8, 2.8, segs=24, z0=top_z + 2.8)
+  | move(-6, -137, 0)
+  | mat("optic_sky", color=(0.0, 0.663, 1.0), metallic=0.15, roughness=0.32)
+  | intent("seated")
+  | group("scanner/base")
+
+# Precision alignment ruler ticks along left inner bezel shoulder (clear of sliding gantry)
+_tick_short = box(3.2, 1.0, 0.5, z0=top_z + 3.0)
+  | mat("tick_ink", color=(0.11, 0.13, 0.24), metallic=0.25, roughness=0.45)
+  | intent("display")
+_tick_long = box(5.2, 1.2, 0.5, z0=top_z + 3.0)
+  | mat("tick_ink", color=(0.11, 0.13, 0.24), metallic=0.25, roughness=0.45)
+  | intent("display")
+
+ruler_short = inst(
+  _tick_short,
+  at=[(-92.2, -110.0 + i * 10.0, 0.0) for i in range(23) if i % 5 != 0],
+  group="scanner/base",
+  name="tick_s"
+)
+ruler_long = inst(
+  _tick_long,
+  at=[(-91.2, -110.0 + i * 10.0, 0.0) for i in range(23) if i % 5 == 0],
+  group="scanner/base",
+  name="tick_l"
+)
+
+# Top scale graduation marks
+_tick_top = box(1.1, 3.8, 0.5, z0=top_z + 3.0)
+  | mat("tick_ink", color=(0.11, 0.13, 0.24), metallic=0.25, roughness=0.45)
+  | intent("display")
+ruler_top = inst(
+  _tick_top,
+  at=[(-75.0 + i * 15.0, 129.0, 0.0) for i in range(11)],
+  group="scanner/base",
+  name="tick_t"
+)
+
+# ---------------------------------------------------------------------------
+# 2. OPTICAL GLASS PLATEN (group: scanner/platen)
+# ---------------------------------------------------------------------------
+_glass_plan = fillet2d([
+  (-89.0, -123.0, 4.5),
+  ( 89.0, -123.0, 4.5),
+  ( 89.0,  123.0, 4.5),
+  (-89.0,  123.0, 4.5)
+], segs=6)
+
+glass_platen = extrude2d(_glass_plan, 18.0, 21.0)
+  | mat("optical_glass", color=(0.82, 0.95, 1.0, 0.34), metallic=0.02, roughness=0.06, transmission=0.86, ior=1.52)
+  | intent("seated")
+  | group("scanner/platen", pivot="center")
+
+# ---------------------------------------------------------------------------
+# 3. DOCUMENT SHEET (group: scanner/document)
+# ---------------------------------------------------------------------------
+_doc_plan = fillet2d([
+  (-76.0, -108.0, 1.5),
+  ( 76.0, -108.0, 1.5),
+  ( 76.0,  108.0, 1.5),
+  (-76.0,  108.0, 1.5)
+], segs=4)
+
+document_sheet = extrude2d(_doc_plan, 21.3, 22.7)
+  | mat("paper_sheet", color=(0.985, 0.988, 0.982), metallic=0.0, roughness=0.86)
+  | intent("sheet")
+  | group("scanner/document", pivot="center")
+
+# ---------------------------------------------------------------------------
+# 4. FOUR MODULO CORNER CALIBRATION PINS (individually animated in GSAP)
+# ---------------------------------------------------------------------------
+_bracket_plan = fillet2d([(0, 0, 1.8), (22, 0, 1.5), (22, 5.2, 1.2), (5.2, 5.2, 1.2), (5.2, 22, 1.5), (0, 22, 1.8)], segs=4)
+def corner_bracket(rot_z, tx, ty, mat_name, col) = extrude2d(_bracket_plan, 22.9, 26.2) | rot(0, 0, rot_z) | move(tx, ty, 0) | mat(mat_name, color=col, metallic=0.18, roughness=0.30) | intent("display")
+
+corner_pin_bl = corner_bracket(0,   -79.5, -111.5, "pin_pink",    (1.0, 0.353, 0.541)) | group("scanner/pin_bl", pivot="center")
+corner_pin_br = corner_bracket(90,   79.5, -111.5, "pin_amber",   (1.0, 0.659, 0.008)) | group("scanner/pin_br", pivot="center")
+corner_pin_tr = corner_bracket(180,  79.5,  111.5, "pin_sky",     (0.0, 0.663, 1.0))   | group("scanner/pin_tr", pivot="center")
+corner_pin_tl = corner_bracket(270, -79.5,  111.5, "pin_emerald", (0.0, 0.784, 0.510)) | group("scanner/pin_tl", pivot="center")
+
+# ---------------------------------------------------------------------------
+# 5. PRECISION LINEAR RAILS & END MOUNTS (group: scanner/rails)
+# ---------------------------------------------------------------------------
+_rail_mount_proto = box(12.0, 14.0, 13.0, z0=top_z + 2.8)
+  | mat("mount_ink", color=(0.12, 0.14, 0.25), metallic=0.35, roughness=0.42)
+  | intent("seated")
+
+rail_mounts = inst(
+  _rail_mount_proto,
+  at=[(-102, -130, 0), (102, -130, 0), (-102, 130, 0), (102, 130, 0)],
+  group="scanner/rails",
+  name="rail_mount"
+)
+
+# 4 precision chrome cap screws atop rail mounts
+_mount_screw = cyl(2.2, 1.2, segs=6, z0=top_z + 15.8)
+  | mat("chrome_screw", color=(0.88, 0.90, 0.94), metallic=0.94, roughness=0.18)
+  | intent("seated")
+rail_screws = inst(
+  _mount_screw,
+  at=[(-102, -130, 0), (102, -130, 0), (-102, 130, 0), (102, 130, 0)],
+  group="scanner/rails",
+  name="rail_screw"
+)
+
+_rail_rod = cyl(3.4, 260.0, segs=24)
+  | rot(90, 0, 0)
+  | mat("chrome_rod", color=(0.88, 0.90, 0.93), metallic=0.95, roughness=0.14)
+  | intent("seated")
+
+gantry_rails = inst(
+  _rail_rod,
+  at=[(-102, 0, 32.0), (102, 0, 32.0)],
+  group="scanner/rails",
+  name="rail_rod"
+)
+
+# ---------------------------------------------------------------------------
+# 6. MOVING OPTICAL GANTRY BRIDGE & LASER EMITTER (group: scanner/gantry)
+# ---------------------------------------------------------------------------
+_carriage_profile = fillet2d([
+  (-14, 25.5, 3.0), (14, 25.5, 3.0),
+  (14, 46.0, 4.0), (-14, 46.0, 4.0)
+], segs=6)
+
+gantry_carriage_l = extrude2d(_carriage_profile, -110.0, -95.0, plane="yz")
+  | cut(cyl(3.8, 34.0, segs=20) | rot(90, 0, 0) | move(-102, 0, 32.0))
+  | mat("gantry_ink", color=(0.11, 0.13, 0.24), metallic=0.32, roughness=0.40)
+  | intent("seated")
+  | group("scanner/gantry", pivot="center")
+
+gantry_carriage_r = extrude2d(_carriage_profile, 95.0, 110.0, plane="yz")
+  | cut(cyl(3.8, 34.0, segs=20) | rot(90, 0, 0) | move(102, 0, 32.0))
+  | mat("gantry_ink", color=(0.11, 0.13, 0.24), metallic=0.32, roughness=0.40)
+  | intent("seated")
+  | group("scanner/gantry", pivot="center")
+
+# Cross-bridge bar sculpted with YZ chamfered aerodynamic scan profile
+_bridge_profile = fillet2d([
+  (-13.5, 37.5, 2.5), (13.5, 37.5, 2.5),
+  (11.0,  49.5, 3.5), (-11.0, 49.5, 3.5)
+], segs=6)
+
+gantry_bridge = extrude2d(_bridge_profile, -104.0, 104.0, plane="yz")
+  | cut(box(176.0, 7.0, 3.0, at=(0, 0, 38.2)))
+  | mat("anodized_silver", color=(0.82, 0.85, 0.89), metallic=0.88, roughness=0.22)
+  | intent("seated")
+  | group("scanner/gantry", pivot="center")
+
+# Glowing emerald laser optical bar underneath gantry
+laser_emitter = box(172.0, 5.0, 2.2, at=(0, 0, 37.5))
+  | mat("laser_emerald", color=(0.0, 0.96, 0.64), metallic=0.05, roughness=0.14)
+  | intent("seated")
+  | group("scanner/gantry", pivot="center")
+
+# Mini Bauhaus indicator accents on gantry bridge top
+dot_emerald = cyl(2.2, 1.0, segs=18, z0=49.4) | move(68, 0, 0)
+  | mat("dot_em", color=(0.0, 0.784, 0.510), metallic=0.1, roughness=0.25)
+  | intent("display") | group("scanner/gantry")
+dot_sky = cyl(2.2, 1.0, segs=18, z0=49.4) | move(76, 0, 0)
+  | mat("dot_sk", color=(0.0, 0.663, 1.0), metallic=0.1, roughness=0.25)
+  | intent("display") | group("scanner/gantry")
+dot_amber = cyl(2.2, 1.0, segs=18, z0=49.4) | move(84, 0, 0)
+  | mat("dot_am", color=(1.0, 0.659, 0.008), metallic=0.1, roughness=0.25)
+  | intent("display") | group("scanner/gantry")
+
+# ---------------------------------------------------------------------------
+# 7. PRECISION OPTICAL CAMERA LENS TURRET (group: scanner/lens)
+# ---------------------------------------------------------------------------
+# Mounted centered atop gantry bridge (z = 49.0..73.0)
+lens_housing = revolve([
+  (12.0, 0.0), (24.0, 0.0), (24.0, 5.0),
+  (21.5, 7.0), (21.5, 11.5), (23.0, 12.5),
+  (23.0, 19.5), (20.5, 22.5), (16.5, 22.5),
+  (16.5, 19.0), (12.0, 19.0), (12.0, 0.0)
+], segs=48)
+  | move(0, 0, 49.2)
+  | mat("black_anodized", color=(0.08, 0.095, 0.16), metallic=0.80, roughness=0.30)
+  | intent("seated")
+  | group("scanner/lens", pivot="center")
+
+# Signature Signal Amber anodized collar ring (closed hollow loop)
+lens_accent_ring = revolve([
+  (21.4, 0.0), (23.6, 0.0), (23.6, 2.8), (21.4, 2.8), (21.4, 0.0)
+], segs=48)
+  | move(0, 0, 58.2)
+  | mat("signal_amber_metal", color=(1.0, 0.659, 0.008), metallic=0.72, roughness=0.26)
+  | intent("seated")
+  | group("scanner/lens", pivot="center")
+
+# 24 radial focus-ring knurling ribs
+_knurl = box(1.2, 2.0, 6.2, z0=62.2)
+  | mat("knurl_metal", color=(0.14, 0.16, 0.24), metallic=0.85, roughness=0.34)
+  | intent("display")
+
+lens_knurls = inst(
+  _knurl,
+  at=[(23.1 * cos(2 * pi * i / 24), 23.1 * sin(2 * pi * i / 24), 0.0) for i in range(24)],
+  rot=[(0.0, 0.0, 360.0 * i / 24.0) for i in range(24)],
+  group="scanner/lens",
+  name="lens_knurl"
+)
+
+# Chrome inner aperture ring framing optical lens glass
+lens_chrome_bezel = revolve([
+  (16.0, 0.0), (18.2, 0.0), (18.2, 1.8), (16.0, 1.8), (16.0, 0.0)
+], segs=48)
+  | move(0, 0, 70.6)
+  | mat("chrome_bezel", color=(0.88, 0.90, 0.94), metallic=0.95, roughness=0.16)
+  | intent("seated")
+  | group("scanner/lens", pivot="center")
+
+# Multi-coated convex optical lens glass element
+lens_glass = sphere(16.2, segs=36, rings=18)
+  | scale(1.0, 1.0, 0.26)
+  | move(0, 0, 69.2)
+  | mat("coated_lens", color=(0.16, 0.58, 0.90, 0.44), metallic=0.05, roughness=0.05, transmission=0.88, ior=1.54)
+  | intent("seated")
+  | group("scanner/lens", pivot="center")
+
+# ---------------------------------------------------------------------------
+# 8. OUTPUT BATCH STACK SHEETS (group: scanner/out_1..3, fan out at Stage 5)
+# ---------------------------------------------------------------------------
+_out_plan = fillet2d([
+  (-70.0, -96.0, 1.5),
+  ( 70.0, -96.0, 1.5),
+  ( 70.0,  96.0, 1.5),
+  (-70.0,  96.0, 1.5)
+], segs=4)
+
+output_sheet_1 = extrude2d(_out_plan, 12.2, 13.3)
+  | move(0, 18.0, 0)
+  | mat("out_paper_1", color=(0.98, 0.99, 0.98), metallic=0.0, roughness=0.82)
+  | intent("sheet")
+  | group("scanner/out_1", pivot="center")
+
+output_sheet_2 = extrude2d(_out_plan, 14.0, 15.1)
+  | move(0, 18.0, 0)
+  | mat("out_paper_2", color=(0.95, 0.97, 0.99), metallic=0.0, roughness=0.82)
+  | intent("sheet")
+  | group("scanner/out_2", pivot="center")
+
+output_sheet_3 = extrude2d(_out_plan, 15.8, 16.9)
+  | move(0, 18.0, 0)
+  | mat("out_paper_3", color=(0.92, 0.98, 0.96), metallic=0.0, roughness=0.82)
+  | intent("sheet")
+  | group("scanner/out_3", pivot="center")

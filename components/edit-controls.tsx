@@ -1,258 +1,378 @@
-"use client"
+'use client'
 
-import { useState } from "react"
-import { useRouter } from "next/navigation"
-import { Slider } from "@/components/ui/slider"
-import { Button } from "@/components/ui/button"
-import { Label } from "@/components/ui/label"
-import { Switch } from "@/components/ui/switch"
-import { Sun, Contrast, Sparkles, Wand2, Droplets, Zap, Palette, RefreshCcw, Loader2 } from "lucide-react"
+import { useState } from 'react'
+import { Slider } from '@/components/ui/slider'
+import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
+import {
+  Sun,
+  Contrast,
+  Droplets,
+  Zap,
+  Palette,
+  Flame,
+  Sparkles,
+  RefreshCcw,
+  CopyCheck,
+  ChevronDown,
+  RotateCcw,
+  Wand2,
+} from 'lucide-react'
+import {
+  DEFAULT_FILTER_CONFIG,
+  SCANNER_PRESETS,
+  type FilterConfig,
+} from '@/lib/scanner-presets'
 
 interface EditControlsProps {
-  id: string
-  ids?: string[]
-  brightness: number
-  setBrightness: (value: number) => void
-  contrast: number
-  setContrast: (value: number) => void
-  saturation: number
-  setSaturation: (value: number) => void
-  sharpness: number
-  setSharpness: (value: number) => void
-  hueRotate: number
-  setHueRotate: (value: number) => void
-  sepia: number
-  setSepia: (value: number) => void
-  invert: boolean
-  setInvert: (value: boolean) => void
-  isColor: boolean
-  setIsColor: (value: boolean) => void
+  pageCount: number
+  filters: FilterConfig
+  onUpdateFilter: <K extends keyof FilterConfig>(key: K, value: FilterConfig[K]) => void
+  onApplyPreset: (config: FilterConfig) => void
+  onApplyToAllPages: () => void
+  onResetPage: () => void
+}
+
+function isSameConfig(a: FilterConfig, b: FilterConfig): boolean {
+  return (
+    a.brightness === b.brightness &&
+    a.contrast === b.contrast &&
+    a.saturation === b.saturation &&
+    a.sharpness === b.sharpness &&
+    a.hueRotate === b.hueRotate &&
+    a.sepia === b.sepia &&
+    a.invert === b.invert &&
+    a.isColor === b.isColor
+  )
 }
 
 export function EditControls({
-  id,
-  ids,
-  brightness,
-  setBrightness,
-  contrast,
-  setContrast,
-  saturation,
-  setSaturation,
-  sharpness,
-  setSharpness,
-  hueRotate,
-  setHueRotate,
-  sepia,
-  setSepia,
-  invert,
-  setInvert,
-  isColor,
-  setIsColor,
+  pageCount,
+  filters,
+  onUpdateFilter,
+  onApplyPreset,
+  onApplyToAllPages,
+  onResetPage,
 }: EditControlsProps) {
-  const [processing, setProcessing] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const router = useRouter()
+  const [showAdvanced, setShowAdvanced] = useState(false)
+  const [appliedAllNotice, setAppliedAllNotice] = useState(false)
 
-  const handleProcess = async () => {
-    setProcessing(true)
-    setError(null)
-    const list = ids && ids.length > 0 ? ids : [id]
-
-    try {
-      // Process images sequentially to avoid CPU spikes and memory issues
-      for (const fileId of list) {
-        const response = await fetch("/api/process", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            id: fileId,
-            brightness,
-            contrast,
-            saturation,
-            sharpness,
-            hueRotate,
-            sepia,
-            invert,
-            isColor
-          }),
-        })
-
-        if (!response.ok) {
-          const data = await response.json()
-          throw new Error(data.error || `Failed to process image ${fileId}`)
-        }
-      }
-
-      router.push(`/result/${id}${ids ? `?ids=${ids.join(',')}` : ''}`)
-    } catch (err) {
-      console.error("Error processing images:", err)
-      setError(err instanceof Error ? err.message : "Failed to process images")
-    } finally {
-      setProcessing(false)
-    }
+  const handleApplyAll = () => {
+    onApplyToAllPages()
+    setAppliedAllNotice(true)
+    setTimeout(() => setAppliedAllNotice(false), 1800)
   }
 
+  const coreSliders: Array<{
+    key: 'brightness' | 'contrast' | 'sharpness'
+    label: string
+    unit: string
+    min: number
+    max: number
+    defaultVal: number
+    icon: React.ReactNode
+  }> = [
+    {
+      key: 'brightness',
+      label: 'Brightness',
+      unit: '%',
+      min: -100,
+      max: 100,
+      defaultVal: DEFAULT_FILTER_CONFIG.brightness,
+      icon: <Sun className="h-3.5 w-3.5 text-amberSignal" />,
+    },
+    {
+      key: 'contrast',
+      label: 'Contrast',
+      unit: '%',
+      min: -100,
+      max: 100,
+      defaultVal: DEFAULT_FILTER_CONFIG.contrast,
+      icon: <Contrast className="h-3.5 w-3.5 text-skyOptic" />,
+    },
+    {
+      key: 'sharpness',
+      label: 'Sharpness',
+      unit: '%',
+      min: 0,
+      max: 100,
+      defaultVal: DEFAULT_FILTER_CONFIG.sharpness,
+      icon: <Zap className="h-3.5 w-3.5 text-emeraldScan" />,
+    },
+  ]
+
+  const advancedSliders: Array<{
+    key: 'saturation' | 'sepia' | 'hueRotate'
+    label: string
+    unit: string
+    min: number
+    max: number
+    defaultVal: number
+    icon: React.ReactNode
+  }> = [
+    {
+      key: 'saturation',
+      label: 'Saturation',
+      unit: '%',
+      min: -100,
+      max: 100,
+      defaultVal: 0,
+      icon: <Droplets className="h-3.5 w-3.5 text-skyOptic" />,
+    },
+    {
+      key: 'sepia',
+      label: 'Sepia Archive',
+      unit: '%',
+      min: 0,
+      max: 100,
+      defaultVal: 0,
+      icon: <Flame className="h-3.5 w-3.5 text-amberSignal" />,
+    },
+    {
+      key: 'hueRotate',
+      label: 'Hue Rotate',
+      unit: '°',
+      min: 0,
+      max: 360,
+      defaultVal: 0,
+      icon: <Palette className="h-3.5 w-3.5 text-muted-foreground" />,
+    },
+  ]
+
   return (
-    <div className="space-y-8 animate-in fade-in slide-in-from-right-4 duration-500 pb-12">
-      <div className="space-y-6">
-        {/* Brightness */}
-        <div className="group space-y-4">
-          <div className="flex justify-between items-center">
-            <div className="flex items-center gap-2">
-              <div className="p-2 rounded-xl bg-orange-100 dark:bg-orange-900/30 text-orange-600 dark:text-orange-400 group-hover:scale-110 transition-transform">
-                <Sun className="w-4 h-4" />
-              </div>
-              <Label htmlFor="brightness" className="text-sm font-black uppercase tracking-widest opacity-70">Brightness</Label>
-            </div>
-            <span className="text-xs font-mono font-black px-2 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-primary">{brightness}%</span>
-          </div>
-          <Slider
-            id="brightness"
-            min={-100}
-            max={100}
-            step={1}
-            value={[brightness]}
-            onValueChange={(value) => setBrightness(value[0])}
-            className="py-2"
-          />
+    <div className="space-y-6">
+      {/* Header + Auto Optimize */}
+      <div className="flex items-center justify-between">
+        <div>
+          <p className="font-mono text-[10px] font-bold uppercase tracking-widest text-emeraldScan">
+            Optical Enhancer
+          </p>
+          <h2 className="font-display text-lg font-black uppercase tracking-tight">
+            Presets &amp; Tone
+          </h2>
+        </div>
+        <button
+          type="button"
+          onClick={onResetPage}
+          title="Reset current page to default Crisp B&W"
+          className="inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-1 font-mono text-[10px] font-bold uppercase text-muted-foreground hover:border-emeraldScan hover:text-foreground"
+        >
+          <RotateCcw className="h-3 w-3" />
+          <span>Reset</span>
+        </button>
+      </div>
+
+      {/* 1-Click Smart Presets Grid */}
+      <div className="space-y-2.5">
+        <div className="flex items-center justify-between">
+          <span className="font-mono text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
+            One-Click Presets
+          </span>
+          <button
+            type="button"
+            onClick={() =>
+              onApplyPreset({
+                brightness: 12,
+                contrast: 42,
+                saturation: 10,
+                sharpness: 30,
+                hueRotate: 0,
+                sepia: 0,
+                invert: false,
+                isColor: filters.isColor,
+              })
+            }
+            className="inline-flex items-center gap-1 font-mono text-[10px] font-bold uppercase text-emeraldScan hover:underline"
+          >
+            <Wand2 className="h-3 w-3" />
+            <span>Auto Optimize</span>
+          </button>
         </div>
 
-        {/* Contrast */}
-        <div className="group space-y-4">
-          <div className="flex justify-between items-center">
-            <div className="flex items-center gap-2">
-              <div className="p-2 rounded-xl bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 group-hover:scale-110 transition-transform">
-                <Contrast className="w-4 h-4" />
-              </div>
-              <Label htmlFor="contrast" className="text-sm font-black uppercase tracking-widest opacity-70">Contrast</Label>
-            </div>
-            <span className="text-xs font-mono font-black px-2 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-primary">{contrast}%</span>
-          </div>
-          <Slider
-            id="contrast"
-            min={-100}
-            max={100}
-            step={1}
-            value={[contrast]}
-            onValueChange={(value) => setContrast(value[0])}
-            className="py-2"
-          />
+        <div className="grid grid-cols-2 gap-2">
+          {SCANNER_PRESETS.map((preset) => {
+            const active = isSameConfig(filters, preset.config)
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => onApplyPreset(preset.config)}
+                className={`rounded-lg border px-3 py-2 text-left transition-all ${
+                  active
+                    ? 'border-emeraldScan bg-emeraldScan/10 ring-1 ring-emeraldScan/40'
+                    : 'border-border bg-background/60 hover:border-emeraldScan/60'
+                }`}
+              >
+                <div className="flex items-center justify-between mb-0.5">
+                  <span className="font-mono text-[9px] font-bold uppercase text-muted-foreground">
+                    {preset.badge}
+                  </span>
+                  <span
+                    className="h-2 w-2 rounded-full"
+                    style={{ backgroundColor: preset.accent }}
+                  />
+                </div>
+                <p className="font-display text-xs font-bold uppercase tracking-tight truncate">
+                  {preset.name}
+                </p>
+              </button>
+            )
+          })}
         </div>
 
-        {/* Saturation */}
-        <div className="group space-y-4">
-          <div className="flex justify-between items-center">
-            <div className="flex items-center gap-2">
-              <div className="p-2 rounded-xl bg-pink-100 dark:bg-pink-900/30 text-pink-600 dark:text-pink-400 group-hover:scale-110 transition-transform">
-                <Droplets className="w-4 h-4" />
-              </div>
-              <Label htmlFor="saturation" className="text-sm font-black uppercase tracking-widest opacity-70">Saturation</Label>
-            </div>
-            <span className="text-xs font-mono font-black px-2 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-primary">{saturation}%</span>
-          </div>
-          <Slider
-            id="saturation"
-            min={-100}
-            max={100}
-            step={1}
-            value={[saturation]}
-            onValueChange={(value) => setSaturation(value[0])}
-            className="py-2"
-          />
+        {pageCount > 1 && (
+          <button
+            type="button"
+            onClick={handleApplyAll}
+            className="w-full flex items-center justify-center gap-1.5 rounded-lg border border-dashed border-emeraldScan/50 bg-emeraldScan/5 py-2 font-mono text-[11px] font-bold uppercase text-emeraldScan hover:bg-emeraldScan/10 transition-colors"
+          >
+            <CopyCheck className="h-3.5 w-3.5" />
+            <span>
+              {appliedAllNotice
+                ? `Synced to All ${pageCount} Pages`
+                : `Apply Current Settings to All ${pageCount} Pages`}
+            </span>
+          </button>
+        )}
+      </div>
+
+      {/* Core Document Sliders */}
+      <div className="space-y-4 pt-2 border-t border-border">
+        <div className="flex items-center justify-between">
+          <span className="font-mono text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
+            Core Adjustments
+          </span>
+          <span className="font-mono text-[9px] text-muted-foreground/70">
+            Double-click value to reset
+          </span>
         </div>
 
-        {/* Sharpness */}
-        <div className="group space-y-4">
-          <div className="flex justify-between items-center">
-            <div className="flex items-center gap-2">
-              <div className="p-2 rounded-xl bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 group-hover:scale-110 transition-transform">
-                <Zap className="w-4 h-4" />
+        {coreSliders.map((s) => (
+          <div key={s.key} className="space-y-2">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                {s.icon}
+                <Label
+                  htmlFor={`slider-${s.key}`}
+                  className="text-xs font-semibold text-foreground"
+                >
+                  {s.label}
+                </Label>
               </div>
-              <Label htmlFor="sharpness" className="text-sm font-black uppercase tracking-widest opacity-70">Sharpness</Label>
+              <button
+                type="button"
+                onDoubleClick={() => onUpdateFilter(s.key, s.defaultVal)}
+                title="Double-click to reset"
+                className="font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-muted text-foreground tabular-nums hover:bg-emeraldScan/15"
+              >
+                {filters[s.key]}
+                {s.unit}
+              </button>
             </div>
-            <span className="text-xs font-mono font-black px-2 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-primary">{sharpness}%</span>
+            <Slider
+              id={`slider-${s.key}`}
+              min={s.min}
+              max={s.max}
+              step={1}
+              value={[filters[s.key]]}
+              onValueChange={(val) => onUpdateFilter(s.key, val[0])}
+            />
           </div>
-          <Slider
-            id="sharpness"
-            min={0}
-            max={100}
-            step={1}
-            value={[sharpness]}
-            onValueChange={(value) => setSharpness(value[0])}
-            className="py-2"
+        ))}
+
+        {/* Primary Color Mode Toggle */}
+        <div className="flex items-center justify-between rounded-lg border border-border bg-background/60 px-3 py-2.5">
+          <div className="flex items-center gap-2">
+            <Sparkles className="h-4 w-4 text-emeraldScan" />
+            <div>
+              <p className="text-xs font-semibold">Full Color Scan</p>
+              <p className="text-[10px] text-muted-foreground">
+                Off = Crisp B&amp;W Document Mode
+              </p>
+            </div>
+          </div>
+          <Switch
+            checked={filters.isColor}
+            onCheckedChange={(v) => onUpdateFilter('isColor', v)}
+            aria-label="Toggle Full Color"
           />
-        </div>
-
-        {/* Hue Rotate */}
-        <div className="group space-y-4">
-          <div className="flex justify-between items-center">
-            <div className="flex items-center gap-2">
-              <div className="p-2 rounded-xl bg-purple-100 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400 group-hover:scale-110 transition-transform">
-                <Palette className="w-4 h-4" />
-              </div>
-              <Label htmlFor="hue" className="text-sm font-black uppercase tracking-widest opacity-70">Hue Rotate</Label>
-            </div>
-            <span className="text-xs font-mono font-black px-2 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-primary">{hueRotate}°</span>
-          </div>
-          <Slider
-            id="hue"
-            min={0}
-            max={360}
-            step={1}
-            value={[hueRotate]}
-            onValueChange={(value) => setHueRotate(value[0])}
-            className="py-2"
-          />
-        </div>
-
-        {/* Switches */}
-        <div className="grid grid-cols-1 gap-3 p-4 rounded-[2rem] bg-zinc-50 dark:bg-zinc-900/30 border border-zinc-200 dark:border-zinc-800">
-          <div className="flex items-center justify-between p-3 rounded-2xl hover:bg-white dark:hover:bg-zinc-900 transition-colors">
-            <div className="flex items-center gap-3">
-              <Sparkles className="w-4 h-4 text-primary" />
-              <div>
-                <p className="text-xs font-black uppercase tracking-widest">Full Color</p>
-              </div>
-            </div>
-            <Switch checked={isColor} onCheckedChange={setIsColor} />
-          </div>
-
-          <div className="flex items-center justify-between p-3 rounded-2xl hover:bg-white dark:hover:bg-zinc-900 transition-colors">
-            <div className="flex items-center gap-3">
-              <RefreshCcw className="w-4 h-4 text-zinc-400" />
-              <div>
-                <p className="text-xs font-black uppercase tracking-widest">Invert</p>
-              </div>
-            </div>
-            <Switch checked={invert} onCheckedChange={setInvert} />
-          </div>
         </div>
       </div>
 
-      {error && (
-        <div className="p-4 rounded-2xl bg-destructive/10 border border-destructive/20 text-destructive text-xs font-bold animate-in shake duration-300">
-          {error}
-        </div>
-      )}
+      {/* Collapsible Advanced Color & Tone */}
+      <div className="border-t border-border pt-3">
+        <button
+          type="button"
+          onClick={() => setShowAdvanced((prev) => !prev)}
+          aria-expanded={showAdvanced}
+          className="w-full flex items-center justify-between py-1 text-left"
+        >
+          <span className="font-mono text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
+            Fine Color &amp; Tone
+          </span>
+          <ChevronDown
+            className={`h-4 w-4 text-muted-foreground transition-transform duration-200 ${
+              showAdvanced ? 'rotate-180' : ''
+            }`}
+          />
+        </button>
 
-      <Button
-        onClick={handleProcess}
-        className="w-full h-16 rounded-[1.5rem] text-lg font-black gap-3 btn-premium shadow-2xl shadow-primary/20 bg-primary text-primary-foreground hover:scale-[1.02] active:scale-[0.98] transition-all"
-        disabled={processing}
-      >
-        {processing ? (
-          <Loader2 className="w-6 h-6 animate-spin" />
-        ) : (
-          <Wand2 className="w-6 h-6" />
+        {showAdvanced && (
+          <div className="mt-4 space-y-4 animate-in fade-in slide-in-from-top-1 duration-200">
+            {advancedSliders.map((s) => (
+              <div key={s.key} className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    {s.icon}
+                    <Label
+                      htmlFor={`slider-${s.key}`}
+                      className="text-xs font-semibold text-foreground"
+                    >
+                      {s.label}
+                    </Label>
+                  </div>
+                  <button
+                    type="button"
+                    onDoubleClick={() => onUpdateFilter(s.key, s.defaultVal)}
+                    title="Double-click to reset"
+                    className="font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-muted text-foreground tabular-nums hover:bg-emeraldScan/15"
+                  >
+                    {filters[s.key]}
+                    {s.unit}
+                  </button>
+                </div>
+                <Slider
+                  id={`slider-${s.key}`}
+                  min={s.min}
+                  max={s.max}
+                  step={1}
+                  value={[filters[s.key]]}
+                  onValueChange={(val) => onUpdateFilter(s.key, val[0])}
+                />
+              </div>
+            ))}
+
+            <div className="flex items-center justify-between rounded-lg border border-border bg-background/60 px-3 py-2.5">
+              <div className="flex items-center gap-2">
+                <RefreshCcw className="h-3.5 w-3.5 text-pinkCrop" />
+                <span className="text-xs font-semibold">Invert / Negative</span>
+              </div>
+              <Switch
+                checked={filters.invert}
+                onCheckedChange={(v) => onUpdateFilter('invert', v)}
+                aria-label="Toggle Invert Colors"
+              />
+            </div>
+          </div>
         )}
-        {processing ? "Applying Filters..." : "Finish Enhancement"}
-      </Button>
+      </div>
 
-      <p className="text-[10px] text-center text-muted-foreground uppercase font-black tracking-[0.2em] opacity-40">
-        AI-Powered Enhancement
-      </p>
+      {filters.sharpness > 0 && (
+        <p className="rounded-lg bg-muted/70 px-3 py-2 font-mono text-[10px] text-muted-foreground leading-relaxed">
+          Sharpness ({filters.sharpness}%) is rendered cleanly at full resolution via Sharp on
+          export.
+        </p>
+      )}
     </div>
   )
 }
