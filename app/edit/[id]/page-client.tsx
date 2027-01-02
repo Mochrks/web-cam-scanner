@@ -36,6 +36,97 @@ import {
   SCANNER_PRESETS,
   type FilterConfig,
 } from '@/lib/scanner-presets'
+import {
+  deleteDocument,
+  ingestDocumentFile,
+  processDocument,
+} from '@/lib/client-studio-db'
+import { useDocumentUrl } from '@/lib/use-document-url'
+
+function PageThumb({
+  fileId,
+  version,
+  pageNumber,
+}: {
+  fileId: string
+  version: number
+  pageNumber: number
+}) {
+  const { url } = useDocumentUrl(fileId, 'thumb', version)
+  if (!url) {
+    return (
+      <div className="h-full w-full flex items-center justify-center text-muted-foreground/50">
+        <Loader2 className="h-4 w-4 animate-spin" />
+      </div>
+    )
+  }
+  return (
+    <img
+      src={url}
+      alt={`Page ${pageNumber}`}
+      className="h-full w-full object-contain"
+    />
+  )
+}
+
+function StagePreview({
+  id,
+  version,
+  alt,
+  filters,
+  zoom,
+  compareMode,
+  peekingOriginal,
+}: {
+  id: string
+  version: number
+  alt: string
+  filters: FilterConfig
+  zoom: number
+  compareMode: boolean
+  peekingOriginal: boolean
+}) {
+  const { url, loading, missing } = useDocumentUrl(id, 'work', version)
+
+  if (loading) {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center gap-2 text-muted-foreground">
+        <Loader2 className="h-7 w-7 animate-spin text-emeraldScan" />
+        <span className="font-mono text-xs uppercase">Loading document...</span>
+      </div>
+    )
+  }
+
+  if (missing || !url) {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center gap-3 p-6 text-center">
+        <p className="font-display text-lg font-bold">Document not found in this browser session</p>
+        <p className="text-sm text-muted-foreground max-w-sm">
+          Scanned pages are stored privately in your browser. Upload your document again to edit.
+        </p>
+        <Link
+          href="/#upload-hub"
+          className="pill-btn h-10 px-5 bg-emeraldScan text-white text-xs hover:brightness-110"
+        >
+          <ScanLine className="h-4 w-4" />
+          <span>Scan Again</span>
+        </Link>
+      </div>
+    )
+  }
+
+  return (
+    <PreviewImage
+      key={`${id}-${version}`}
+      src={url}
+      alt={alt}
+      filters={filters}
+      zoom={zoom}
+      compareMode={compareMode}
+      peekingOriginal={peekingOriginal}
+    />
+  )
+}
 
 function getPresetBadge(cfg: FilterConfig): string {
   const match = SCANNER_PRESETS.find(
@@ -180,6 +271,7 @@ export function EditPageClient({ id }: { id: string }) {
 
   const deletePage = (fileId: string) => {
     if (ids.length <= 1) return
+    void deleteDocument(fileId)
     setIds((prev) => {
       const next = prev.filter((item) => item !== fileId)
       if (fileId === currentId) {
@@ -199,14 +291,8 @@ export function EditPageClient({ id }: { id: string }) {
     try {
       const newIds: string[] = []
       for (const file of files) {
-        const fd = new FormData()
-        fd.append('file', file)
-        const res = await fetch('/api/upload', { method: 'POST', body: fd })
-        const data = await res.json()
-        if (!res.ok || !data.id) {
-          throw new Error(data.error || `Failed to upload ${file.name}`)
-        }
-        newIds.push(data.id)
+        const newId = await ingestDocumentFile(file)
+        newIds.push(newId)
       }
       if (newIds.length > 0) {
         setIds((prev) => [...prev, ...newIds])
@@ -227,16 +313,7 @@ export function EditPageClient({ id }: { id: string }) {
         const fileId = ids[i]
         setProcessingStep(`Rendering ${i + 1}/${ids.length}...`)
         const cfg = filtersByPage[fileId] || DEFAULT_FILTER_CONFIG
-
-        const response = await fetch('/api/process', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: fileId, ...cfg }),
-        })
-        if (!response.ok) {
-          const data = await response.json().catch(() => ({}))
-          throw new Error(data.error || `Failed to render page ${i + 1}`)
-        }
+        await processDocument(fileId, cfg)
       }
 
       const encodedTitle = encodeURIComponent(docTitle.trim() || 'Scanned Document')
@@ -581,11 +658,7 @@ export function EditPageClient({ id }: { id: string }) {
                   }`}
                 >
                   <div className="relative aspect-[3/4] w-full overflow-hidden rounded bg-white mb-1.5 border border-border/60">
-                    <img
-                      src={`/api/uploads/thumb_${fileId}.png?v=${v}`}
-                      alt={`Page ${idx + 1}`}
-                      className="h-full w-full object-contain"
-                    />
+                    <PageThumb fileId={fileId} version={v} pageNumber={idx + 1} />
                     <span className="absolute top-1 left-1 rounded bg-[#171c28]/85 text-white px-1.5 py-0.5 font-mono text-[9px] font-bold">
                       {String(idx + 1).padStart(2, '0')}
                     </span>
@@ -655,10 +728,10 @@ export function EditPageClient({ id }: { id: string }) {
         ) : (
           <div className="flex-1 flex flex-col lg:flex-row gap-4 min-w-0">
             {/* BIG CENTER DOCUMENT PREVIEW STAGE */}
-            <div className="flex-1 flex flex-col rounded-xl border border-border bg-[#e9edf1]/70 dark:bg-[#0b0e16] min-h-[480px] lg:max-h-[calc(100vh-9.5rem)] overflow-hidden relative">
-              <PreviewImage
-                key={`${currentId}-${currentVersion}`}
-                src={`/api/uploads/${currentId}.png?v=${currentVersion}`}
+            <div className="flex-1 flex flex-col rounded-xl border border-border bg-[#e9edf1]/70 dark:bg-[#0b0e16] min-h-[480px] lg:max-h-[calc(100vh-5.5rem)] overflow-hidden relative">
+              <StagePreview
+                id={currentId}
+                version={currentVersion}
                 alt={`Document page ${currentIndex + 1}`}
                 filters={currentFilters}
                 zoom={zoom}

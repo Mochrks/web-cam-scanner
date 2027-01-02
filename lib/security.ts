@@ -1,6 +1,11 @@
+import os from 'os'
 import path from 'path'
 
-export const UPLOADS_DIR = path.resolve(process.cwd(), 'public', 'uploads')
+// Use writable OS temp dir on serverless platforms (Vercel/AWS Lambda) where /var/task/public is read-only
+export const UPLOADS_DIR =
+  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
+    ? path.join(os.tmpdir(), 'camscanner-uploads')
+    : path.resolve(process.cwd(), 'public', 'uploads')
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024 // 10 MB
 
 const UUID_V4_REGEX =

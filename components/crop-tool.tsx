@@ -16,6 +16,8 @@ import {
   CreditCard,
   Square,
 } from 'lucide-react'
+import { cropDocument, restoreOriginalDocument } from '@/lib/client-studio-db'
+import { useDocumentUrl } from '@/lib/use-document-url'
 
 export interface CropPoint {
   x: number
@@ -93,6 +95,7 @@ const RATIO_OPTIONS: Array<{ id: AspectPreset; label: string; icon: React.ReactN
 export function CropTool({ id, version, onCropComplete }: CropWorkspaceProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const imageRef = useRef<HTMLImageElement>(null)
+  const { url: imageUrl } = useDocumentUrl(id, 'work', version)
 
   const [points, setPoints] = useState<CropPoint[]>([])
   const [draggingIndex, setDraggingIndex] = useState<number | null>(null)
@@ -303,13 +306,7 @@ export function CropTool({ id, version, onCropComplete }: CropWorkspaceProps) {
         y: Math.max(0, Math.min(1, p.y / canvas.height)),
       }))
 
-      const response = await fetch('/api/crop', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, points: normalizedPoints, rotation }),
-      })
-      const data = await response.json()
-      if (!response.ok) throw new Error(data.error || 'Failed to apply crop')
+      await cropDocument(id, normalizedPoints, rotation)
 
       setRotation(0)
       setPoints([])
@@ -325,13 +322,7 @@ export function CropTool({ id, version, onCropComplete }: CropWorkspaceProps) {
     setRestoring(true)
     setError(null)
     try {
-      const response = await fetch('/api/crop', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, restore: true }),
-      })
-      const data = await response.json()
-      if (!response.ok) throw new Error(data.error || 'Original backup unavailable')
+      await restoreOriginalDocument(id)
 
       setRotation(0)
       setPoints([])
@@ -356,13 +347,16 @@ export function CropTool({ id, version, onCropComplete }: CropWorkspaceProps) {
           className="max-h-[64vh] max-w-full w-auto h-auto cursor-crosshair rounded shadow-md block"
           style={{ touchAction: 'none' }}
         />
-        <img
-          ref={imageRef}
-          src={`/api/uploads/${id}.png?v=${version}`}
-          alt="Document crop canvas source"
-          onLoad={() => setImageLoaded(true)}
-          className="hidden"
-        />
+        {imageUrl && (
+          <img
+            key={imageUrl}
+            ref={imageRef}
+            src={imageUrl}
+            alt="Document crop canvas source"
+            onLoad={() => setImageLoaded(true)}
+            className="hidden"
+          />
+        )}
 
         {!imageLoaded && (
           <div className="flex flex-col items-center gap-2 text-muted-foreground">

@@ -12,8 +12,53 @@ import {
   ScanLine,
   Sun,
   Moon,
+  Loader2,
 } from 'lucide-react'
 import { DownloadButton } from '@/components/download-button'
+import { useDocumentUrl } from '@/lib/use-document-url'
+
+function ResultPageCard({ fileId, index }: { fileId: string; index: number }) {
+  const { url, loading, missing } = useDocumentUrl(fileId, 'processed', 0)
+
+  return (
+    <article className="ink-panel ink-shadow p-4 flex flex-col justify-between group">
+      <div className="relative aspect-[3/4] w-full overflow-hidden rounded-lg bg-paper dark:bg-[#0b0e16] border border-border flex items-center justify-center">
+        {loading ? (
+          <Loader2 className="h-7 w-7 animate-spin text-emeraldScan" />
+        ) : missing || !url ? (
+          <div className="p-6 text-center space-y-2 text-xs text-muted-foreground">
+            <p className="font-semibold text-foreground">Session expired or cleared</p>
+            <p>Click Scan Again to upload new pages.</p>
+          </div>
+        ) : (
+          <img
+            src={url}
+            alt={`Processed Scan Page ${index + 1}`}
+            className="h-full w-full object-contain transition-transform duration-500 group-hover:scale-[1.03]"
+          />
+        )}
+        <span className="absolute top-3 left-3 rounded bg-[#171c28]/85 text-white px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-widest">
+          Page {index + 1}
+        </span>
+      </div>
+
+      <div className="mt-4 flex items-center justify-between gap-2">
+        <span className="font-mono text-xs text-muted-foreground">PNG</span>
+        {url && (
+          <a
+            href={url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="modulo-link inline-flex items-center gap-1 font-mono text-xs font-bold uppercase text-foreground"
+          >
+            <span>View Full</span>
+            <ExternalLink className="h-3 w-3" />
+          </a>
+        )}
+      </div>
+    </article>
+  )
+}
 
 export function ResultClient({ id }: { id: string }) {
   const searchParams = useSearchParams()
@@ -80,34 +125,7 @@ export function ResultClient({ id }: { id: string }) {
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-8 items-start">
           <div className="xl:col-span-8 grid grid-cols-1 md:grid-cols-2 gap-6">
             {ids.map((fileId, index) => (
-              <article
-                key={fileId}
-                className="ink-panel ink-shadow p-4 flex flex-col justify-between group"
-              >
-                <div className="relative aspect-[3/4] w-full overflow-hidden rounded-lg bg-paper dark:bg-[#0b0e16] border border-border flex items-center justify-center">
-                  <img
-                    src={`/api/uploads/processed_${fileId}.png`}
-                    alt={`Processed Scan Page ${index + 1}`}
-                    className="h-full w-full object-contain transition-transform duration-500 group-hover:scale-[1.03]"
-                  />
-                  <span className="absolute top-3 left-3 rounded bg-[#171c28]/85 text-white px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-widest">
-                    Page {index + 1}
-                  </span>
-                </div>
-
-                <div className="mt-4 flex items-center justify-between gap-2">
-                  <span className="font-mono text-xs text-muted-foreground">PNG</span>
-                  <a
-                    href={`/api/uploads/processed_${fileId}.png`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="modulo-link inline-flex items-center gap-1 font-mono text-xs font-bold uppercase text-foreground"
-                  >
-                    <span>View Full</span>
-                    <ExternalLink className="h-3 w-3" />
-                  </a>
-                </div>
-              </article>
+              <ResultPageCard key={fileId} fileId={fileId} index={index} />
             ))}
           </div>
 
@@ -132,7 +150,7 @@ export function ResultClient({ id }: { id: string }) {
               <DownloadButton ids={ids} docTitle={docTitle} />
 
               <p className="text-xs text-muted-foreground border-t border-border pt-4">
-                Files are automatically deleted after 2 hours.
+                Processed privately in your browser — files never leave your device.
               </p>
             </div>
           </aside>

@@ -1,4 +1,5 @@
 import { PDFDocument } from 'pdf-lib'
+import { getDocumentBlob } from './client-studio-db'
 
 export interface PdfExportOptions {
   pageMode?: 'a4' | 'fit'
@@ -10,7 +11,7 @@ const A4_WIDTH = 595.28
 const A4_HEIGHT = 841.89
 
 /**
- * Bundle processed PNG document scans into a single multi-page PDF on the client.
+ * Bundle processed PNG document scans from browser storage into a single multi-page PDF.
  */
 export async function generateMultiPagePdf(
   ids: string[],
@@ -18,17 +19,15 @@ export async function generateMultiPagePdf(
 ): Promise<Blob> {
   const { pageMode = 'a4', marginPt = 24 } = options
   const pdfDoc = await PDFDocument.create()
-  pdfDoc.setTitle('NextGen CamScanner Export')
-  pdfDoc.setCreator('NextGen CamScanner Studio v2.0')
+  pdfDoc.setTitle('CamScanner Export')
+  pdfDoc.setCreator('CamScanner Studio')
 
   for (const fileId of ids) {
-    const response = await fetch(`/api/uploads/processed_${fileId}.png`, {
-      cache: 'no-store',
-    })
-    if (!response.ok) {
-      throw new Error(`Failed to fetch processed page ${fileId}`)
+    const blob = await getDocumentBlob(fileId, 'processed')
+    if (!blob) {
+      throw new Error(`Missing processed page ${fileId}`)
     }
-    const bytes = new Uint8Array(await response.arrayBuffer())
+    const bytes = new Uint8Array(await blob.arrayBuffer())
     const image = await pdfDoc.embedPng(bytes)
     const { width: imgW, height: imgH } = image.scale(1)
 

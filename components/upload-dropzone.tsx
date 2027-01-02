@@ -13,6 +13,7 @@ import {
   Plus,
 } from 'lucide-react'
 import { useDropzone, type FileRejection } from 'react-dropzone'
+import { ingestDocumentFile } from '@/lib/client-studio-db'
 
 const MAX_FILES = 20
 const MAX_BYTES = 10 * 1024 * 1024 // 10 MB
@@ -137,31 +138,20 @@ export function UploadDropzone() {
       )
 
       try {
-        const formData = new FormData()
-        formData.append('file', item.file)
+        const uploadedId = await ingestDocumentFile(item.file)
 
-        const response = await fetch('/api/upload', {
-          method: 'POST',
-          body: formData,
-        })
-
-        const data = await response.json()
-        if (!response.ok || !data.id) {
-          throw new Error(data.error || 'Upload failed')
-        }
-
-        currentItems[i] = { ...item, status: 'done', uploadedId: data.id }
+        currentItems[i] = { ...item, status: 'done', uploadedId }
         completed += 1
         setProgress(Math.round((completed / currentItems.length) * 100))
 
         setItems((prev) =>
           prev.map((it) =>
-            it.key === item.key ? { ...it, status: 'done', uploadedId: data.id } : it
+            it.key === item.key ? { ...it, status: 'done', uploadedId } : it
           )
         )
       } catch (err) {
         hadFailure = true
-        const msg = err instanceof Error ? err.message : 'Network upload error'
+        const msg = err instanceof Error ? err.message : 'Failed to prepare image'
         currentItems[i] = { ...item, status: 'error', errorMsg: msg }
         setItems((prev) =>
           prev.map((it) =>

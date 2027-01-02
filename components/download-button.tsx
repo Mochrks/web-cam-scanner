@@ -13,6 +13,7 @@ import {
   AlertCircle,
 } from 'lucide-react'
 import { generateMultiPagePdf } from '@/lib/pdf-export'
+import { getDocumentBlob } from '@/lib/client-studio-db'
 
 function slugifyTitle(title: string): string {
   const clean = title
@@ -34,31 +35,35 @@ function triggerBlobDownload(blob: Blob, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 4000)
 }
 
-async function convertPngToJpgBlob(src: string, quality: number): Promise<Blob> {
-  const img = new Image()
-  img.crossOrigin = 'anonymous'
-  await new Promise<void>((resolve, reject) => {
-    img.onload = () => resolve()
-    img.onerror = () => reject(new Error('Failed to load image for JPG export'))
-    img.src = src
-  })
+async function convertBlobToJpgBlob(sourceBlob: Blob, quality: number): Promise<Blob> {
+  const url = URL.createObjectURL(sourceBlob)
+  try {
+    const img = new Image()
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve()
+      img.onerror = () => reject(new Error('Failed to load image for JPG export'))
+      img.src = url
+    })
 
-  const canvas = document.createElement('canvas')
-  canvas.width = img.naturalWidth
-  canvas.height = img.naturalHeight
-  const ctx = canvas.getContext('2d')
-  if (!ctx) throw new Error('Canvas 2D unavailable')
-  ctx.fillStyle = '#ffffff'
-  ctx.fillRect(0, 0, canvas.width, canvas.height)
-  ctx.drawImage(img, 0, 0)
+    const canvas = document.createElement('canvas')
+    canvas.width = img.naturalWidth
+    canvas.height = img.naturalHeight
+    const ctx = canvas.getContext('2d')
+    if (!ctx) throw new Error('Canvas 2D unavailable')
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.drawImage(img, 0, 0)
 
-  return new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob(
-      (blob) => (blob ? resolve(blob) : reject(new Error('JPG encoding failed'))),
-      'image/jpeg',
-      quality
-    )
-  })
+    return await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
+        (blob) => (blob ? resolve(blob) : reject(new Error('JPG encoding failed'))),
+        'image/jpeg',
+        quality
+      )
+    })
+  } finally {
+    URL.revokeObjectURL(url)
+  }
 }
 
 export function DownloadButton({
@@ -73,23 +78,29 @@ export function DownloadButton({
   const list = ids && ids.length > 0 ? ids : id ? [id] : []
   const fileBase = slugifyTitle(docTitle)
 
-  const [busyMode, setBusyMode] = useState<'pdf' | 'zip' | 'jpg' | null>(null)
+  const [busyMode, setBusyMode] = useState<'pdf' | 'png' | 'zip' | 'jpg' | null>(null)
   const [jpgQuality, setJpgQuality] = useState<number>(0.92)
   const [shareStatus, setShareStatus] = useState<'idle' | 'shared' | 'copied'>('idle')
   const [error, setError] = useState<string | null>(null)
 
-  const handleDownloadPng = () => {
+  const handleDownloadPng = async () => {
+    if (list.length === 0) return
+    setBusyMode('png')
     setError(null)
-    list.forEach((fileId, index) => {
-      setTimeout(() => {
-        const link = document.createElement('a')
-        link.href = `/api/uploads/processed_${fileId}.png`
-        link.download = `${fileBase}_page_${String(index + 1).padStart(2, '0')}.png`
-        document.body.appendChild(link)
-        link.click()
-        document.body.removeChild(link)
-      }, index * 200)
-    })
+    try {
+      for (let i = 0; i < list.length; i++) {
+        const blob = await getDocumentBlob(list[i], 'processed')
+        if (!blob) throw new Error(`Missing page ${i + 1}`)
+        triggerBlobDownload(blob, `${fileBase}_page_${String(i + 1).padStart(2, '0')}.png`)
+        if (i < list.length - 1) {
+          await new Promise((r) => setTimeout(r, 180))
+        }
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'PNG download failed')
+    } finally {
+      setBusyMode(null)
+    }
   }
 
   const handleDownloadPdf = async () => {
@@ -115,11 +126,8 @@ export function DownloadButton({
       const folder = zip.folder(fileBase)
       await Promise.all(
         list.map(async (fileId, index) => {
-          const res = await fetch(`/api/uploads/processed_${fileId}.png`, {
-            cache: 'no-store',
-          })
-          if (!res.ok) throw new Error(`Missing page ${index + 1}`)
-          const blob = await res.blob()
+          const blob = await getDocumentBlob(fileId, 'processed')
+          if (!blob) throw new Error(`Missing page ${index + 1}`)
           folder?.file(`${fileBase}_${String(index + 1).padStart(2, '0')}.png`, blob)
         })
       )
@@ -138,19 +146,17 @@ export function DownloadButton({
     setError(null)
     try {
       if (list.length === 1) {
-        const blob = await convertPngToJpgBlob(
-          `/api/uploads/processed_${list[0]}.png`,
-          jpgQuality
-        )
+        const srcBlob = await getDocumentBlob(list[0], 'processed')
+        if (!srcBlob) throw new Error('Missing processed page')
+        const blob = await convertBlobToJpgBlob(srcBlob, jpgQuality)
         triggerBlobDownload(blob, `${fileBase}.jpg`)
       } else {
         const zip = new JSZip()
         const folder = zip.folder(`${fileBase}_jpg`)
         for (let i = 0; i < list.length; i++) {
-          const blob = await convertPngToJpgBlob(
-            `/api/uploads/processed_${list[i]}.png`,
-            jpgQuality
-          )
+          const srcBlob = await getDocumentBlob(list[i], 'processed')
+          if (!srcBlob) throw new Error(`Missing page ${i + 1}`)
+          const blob = await convertBlobToJpgBlob(srcBlob, jpgQuality)
           folder?.file(`${fileBase}_${String(i + 1).padStart(2, '0')}.jpg`, blob)
         }
         const archive = await zip.generateAsync({ type: 'blob' })
@@ -165,29 +171,30 @@ export function DownloadButton({
 
   const handleShare = async () => {
     setError(null)
-    const shareUrl = window.location.href
     try {
-      if (navigator.share) {
-        await navigator.share({
-          title: docTitle,
-          text: `${list.length} scanned document ${list.length === 1 ? 'page' : 'pages'} ready.`,
-          url: shareUrl,
+      // Share actual PDF file directly via Web Share API Level 2 when supported
+      if (typeof navigator !== 'undefined' && navigator.share && navigator.canShare) {
+        const pdfBlob = await generateMultiPagePdf(list, { pageMode: 'a4' })
+        const pdfFile = new File([pdfBlob], `${fileBase}.pdf`, {
+          type: 'application/pdf',
         })
-        setShareStatus('shared')
-      } else {
-        await navigator.clipboard.writeText(shareUrl)
-        setShareStatus('copied')
+        if (navigator.canShare({ files: [pdfFile] })) {
+          await navigator.share({
+            title: docTitle,
+            files: [pdfFile],
+          })
+          setShareStatus('shared')
+          setTimeout(() => setShareStatus('idle'), 2500)
+          return
+        }
       }
+
+      await navigator.clipboard.writeText(window.location.href)
+      setShareStatus('copied')
       setTimeout(() => setShareStatus('idle'), 2500)
     } catch (err) {
       if ((err as Error)?.name !== 'AbortError') {
-        try {
-          await navigator.clipboard.writeText(shareUrl)
-          setShareStatus('copied')
-          setTimeout(() => setShareStatus('idle'), 2500)
-        } catch {
-          setError('Unable to copy link in this browser context')
-        }
+        setError('Use Export PDF or Download PNG to share on this browser.')
       }
     }
   }
@@ -222,7 +229,11 @@ export function DownloadButton({
         disabled={busyMode !== null}
         className="pill-btn w-full h-11 border border-border bg-[#171c28] text-white dark:bg-white/10 text-xs hover:brightness-110 disabled:opacity-60"
       >
-        <Download className="h-4 w-4" />
+        {busyMode === 'png' ? (
+          <Loader2 className="h-4 w-4 animate-spin" />
+        ) : (
+          <Download className="h-4 w-4" />
+        )}
         <span>
           {list.length > 1 ? `Download All PNG (${list.length} Files)` : 'Download Lossless PNG'}
         </span>
@@ -306,7 +317,7 @@ export function DownloadButton({
             ? 'Session Link Copied!'
             : shareStatus === 'shared'
             ? 'Shared Successfully!'
-            : 'Share Session Link'}
+            : 'Share PDF'}
         </span>
       </button>
 
