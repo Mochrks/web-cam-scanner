@@ -237,7 +237,8 @@ export function ScannerRig() {
     if (rootGroupRef.current) {
       const isNarrow = state.size.width < 1024
       const targetPosX = isNarrow ? 0.0 : s.rigPosX
-      const targetPosY = isNarrow ? s.rigPosY + 0.36 : s.rigPosY
+      // Only lift on narrow screens in Hero (when rigPosX is offset left); keep Manifesto dead-center
+      const targetPosY = isNarrow && s.rigPosX < -0.5 ? s.rigPosY + 0.32 : s.rigPosY
       const floatY = Math.sin(t * 1.1) * 0.02
       rootGroupRef.current.position.x = THREE.MathUtils.damp(
         rootGroupRef.current.position.x,

@@ -259,7 +259,37 @@ export function LandingExperience() {
 
       const spreadUnit = window.innerWidth < 900 ? 44 : 32
       mfTl
-        // Phase 3A (0.00 -> 0.14): Smoothly materialize centered 3D rig once CRISP is pinned at top
+        // Phase 3A (0.00 -> 0.14): Smoothly materialize centered 3D rig + side callouts once CRISP is pinned
+        .fromTo(
+          '.mf-side-l',
+          { opacity: 0, x: -28 },
+          { opacity: 1, x: 0, stagger: 0.06, duration: 0.18 },
+          0.08
+        )
+        .fromTo(
+          '.mf-side-r',
+          { opacity: 0, x: 28 },
+          { opacity: 1, x: 0, stagger: 0.06, duration: 0.18 },
+          0.1
+        )
+        .fromTo(
+          '.mf-ring',
+          { scale: 0.88, opacity: 0 },
+          { scale: 1.04, opacity: 1, stagger: 0.05, duration: 0.28 },
+          0.04
+        )
+        .fromTo(
+          '.mf-caption',
+          { opacity: 0, y: 18 },
+          { opacity: 1, y: 0, duration: 0.16 },
+          0.12
+        )
+        .fromTo(
+          '.mf-progress-bar',
+          { scaleX: 0 },
+          { scaleX: 1, duration: 0.72 },
+          0.06
+        )
         .fromTo(
           scannerSceneState,
           {
@@ -282,12 +312,12 @@ export function LandingExperience() {
           },
           {
             camX: 0.25,
-            camY: 2.25,
-            camZ: 5.35,
+            camY: 2.18,
+            camZ: 5.15,
             lookX: 0.0,
             lookY: 0.0,
             rigPosX: 0.0,
-            rigPosY: 0.04,
+            rigPosY: -0.02,
             rigRotX: 0.14,
             rigRotY: -0.3,
             laserPower: 0.75,
@@ -305,8 +335,8 @@ export function LandingExperience() {
           scannerSceneState,
           {
             camX: 0.25,
-            camY: 2.25,
-            camZ: 5.35,
+            camY: 2.18,
+            camZ: 5.15,
             lookY: 0.0,
             rigRotY: -0.3,
             explode: 0.0,
@@ -317,12 +347,12 @@ export function LandingExperience() {
             lensSpin: 1.6,
           },
           {
-            camX: 2.1,
-            camY: 2.02,
-            camZ: 5.2,
+            camX: 2.0,
+            camY: 1.98,
+            camZ: 5.05,
             lookY: 0.04,
             rigRotY: -0.52,
-            explode: 0.88,
+            explode: 0.86,
             gantryPos: 0.9,
             laserPower: 1.0,
             scanReveal: 0.98,
@@ -333,22 +363,16 @@ export function LandingExperience() {
           },
           0.14
         )
-        // Phase 3C (0.56 -> 0.76): Smooth re-assembly + clean bottom caption reveal (zero rig overlap)
+        // Phase 3C (0.56 -> 0.76): Smooth re-assembly hold
         .to(
           ['.mf-echo-1', '.mf-echo-2', '.mf-echo-3'],
           { yPercent: (i) => (i + 1) * 10, xPercent: 0, duration: 0.2 },
           0.56
         )
         .fromTo(
-          '.mf-caption',
-          { opacity: 0, y: 18 },
-          { opacity: 1, y: 0, duration: 0.15 },
-          0.52
-        )
-        .fromTo(
           scannerSceneState,
           {
-            explode: 0.88,
+            explode: 0.86,
             outputFan: 0.75,
             laserPower: 1.0,
             rigRotY: -0.52,
@@ -365,22 +389,22 @@ export function LandingExperience() {
         )
         // Phase 3D (0.80 -> 0.97): Graceful exit BEFORE sticky unpins -> impossible to collide with #presets!
         .fromTo(
-          '.mf-caption',
-          { opacity: 1, y: 0 },
-          { opacity: 0, y: -10, immediateRender: false, duration: 0.14 },
+          ['.mf-caption', '.mf-side-l', '.mf-side-r', '.mf-ring'],
+          { opacity: 1 },
+          { opacity: 0, immediateRender: false, duration: 0.14 },
           0.8
         )
         .fromTo(
           scannerSceneState,
           {
-            rigPosY: 0.04,
-            camZ: 5.2,
+            rigPosY: -0.02,
+            camZ: 5.05,
             laserPower: 0.55,
             canvasOpacity: 1,
           },
           {
-            rigPosY: 0.42,
-            camZ: 6.35,
+            rigPosY: 0.38,
+            camZ: 6.3,
             laserPower: 0.0,
             canvasOpacity: 0,
             immediateRender: false,
